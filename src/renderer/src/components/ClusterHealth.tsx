@@ -427,6 +427,18 @@ function CapacityChart({ nodes, metrics }: { nodes: NodeCapacity[]; metrics: boo
     setId(v)
     localStorage.setItem('k8sv.capChart', v)
   }
+  // Em clusters grandes, as vistas por nó mostram os mais carregados primeiro (top N).
+  const LIMIT = 10
+  const [all, setAll] = useState(false)
+  const load = (n: NodeCapacity) =>
+    Math.max(
+      pct(n.cpu.requests, n.cpu.allocatable),
+      pct(n.memory.requests, n.memory.allocatable),
+      pct(n.cpu.usage ?? 0, n.cpu.allocatable),
+      pct(n.memory.usage ?? 0, n.memory.allocatable)
+    ) + (isWorker(n) ? 1000 : 0)
+  const ranked = [...nodes].sort((a, b) => load(b) - load(a))
+  const shown = all || id === 'bolhas' ? nodes : ranked.slice(0, LIMIT)
   return (
     <div className="capchart">
       <div className="capchart-tabs" role="tablist">
@@ -436,11 +448,21 @@ function CapacityChart({ nodes, metrics }: { nodes: NodeCapacity[]; metrics: boo
           </button>
         ))}
       </div>
-      {id === 'barras' && <NodeBars nodes={nodes} metrics={metrics} />}
-      {id === 'aneis' && <NodeRings nodes={nodes} metrics={metrics} />}
-      {id === 'calor' && <NodeHeat nodes={nodes} metrics={metrics} />}
-      {id === 'folga' && <NodeHeadroom nodes={nodes} />}
-      {id === 'bolhas' && <CapacityMap nodes={nodes} metrics={metrics} />}
+      <div className={`capchart-body ${all ? 'scroll' : ''}`}>
+        {id === 'barras' && <NodeBars nodes={shown} metrics={metrics} />}
+        {id === 'aneis' && <NodeRings nodes={shown} metrics={metrics} />}
+        {id === 'calor' && <NodeHeat nodes={shown} metrics={metrics} />}
+        {id === 'folga' && <NodeHeadroom nodes={shown} />}
+        {id === 'bolhas' && <CapacityMap nodes={nodes} metrics={metrics} />}
+      </div>
+      {id !== 'bolhas' && nodes.length > LIMIT && (
+        <div className="capchart-more">
+          {all ? `Mostrando os ${nodes.length} nós` : `Mostrando os ${LIMIT} nós mais carregados de ${nodes.length}`}
+          <button className="link" onClick={() => setAll(!all)}>
+            {all ? 'mostrar só os mais carregados' : 'mostrar todos'}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

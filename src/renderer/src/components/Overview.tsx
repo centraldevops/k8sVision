@@ -1,22 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { ClusterOverview } from '@shared/api'
 import { age } from '@shared/resources'
-import { errorText, formatBytes, formatCores, kube } from '../util'
-
-function Gauge({ label, used, total, format }: { label: string; used?: number; total: number; format(n?: number): string }) {
-  const pct = used != null && total > 0 ? Math.min(100, (used / total) * 100) : undefined
-  return (
-    <div className="gauge">
-      <div className="gauge-label">{label}</div>
-      <div className="gauge-bar">
-        <div className={`gauge-fill ${pct != null && pct > 85 ? 'hot' : ''}`} style={{ width: `${pct ?? 0}%` }} />
-      </div>
-      <div className="gauge-text">
-        {pct != null ? `${format(used)} de ${format(total)} (${pct.toFixed(0)}%)` : `${format(total)} alocável`}
-      </div>
-    </div>
-  )
-}
+import { errorText, kube } from '../util'
+import { ClusterHealth } from './ClusterHealth'
 
 export function Overview({ refreshKey }: { refreshKey: number }) {
   const [data, setData] = useState<ClusterOverview>()
@@ -74,10 +60,7 @@ export function Overview({ refreshKey }: { refreshKey: number }) {
           <div className="stat-label">Namespaces</div>
         </div>
       </div>
-      <div className="gauges">
-        <Gauge label="CPU" used={data.cpu.usage} total={data.cpu.allocatable} format={formatCores} />
-        <Gauge label="Memória" used={data.memory.usage} total={data.memory.allocatable} format={formatBytes} />
-      </div>
+      <ClusterHealth refreshKey={refreshKey} />
       {!data.metricsAvailable && (
         <div className="hint">Instale o metrics-server no cluster para ver o uso de CPU e memória.</div>
       )}

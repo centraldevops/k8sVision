@@ -4,7 +4,6 @@ import { kindFromCrd, resolveCatalog, RESOURCES, type KubeObject, type ResourceK
 import { DetailsPanel } from './components/DetailsPanel'
 import { AiSettings } from './components/AiSettings'
 import { AiPanel } from './components/AiPanel'
-import { ClusterHealth } from './components/ClusterHealth'
 import { Icon } from './components/icons'
 import { DialogProvider, useDialog } from './components/Dialog'
 import { CommandPalette } from './components/CommandPalette'
@@ -300,7 +299,6 @@ function Main() {
                     selectedUid={selected?.metadata.uid}
                     onSelect={setSelected}
                     onCreate={view.kind.kind === 'Event' ? undefined : () => setCreateFor({ kind: view.kind.kind })}
-                    footer={view.kind.kind === 'Node' ? <ClusterHealth refreshKey={refreshKey} /> : undefined}
                   />
                 )}
               </div>
