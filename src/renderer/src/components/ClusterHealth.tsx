@@ -383,23 +383,25 @@ function NodeBars({ nodes, metrics }: { nodes: NodeCapacity[]; metrics: boolean 
   )
 }
 
-/** B: um cartão por nó com anéis concêntricos: externo CPU, interno memória; arco = uso, marca = reservado. */
+/** B: um cartão por nó com dois anéis: externo CPU (verde-água), interno memória (azul); arco = uso real, traço = reservado. */
 function NodeRings({ nodes, metrics }: { nodes: NodeCapacity[]; metrics: boolean }) {
+  const C = 48
   const Ring = ({ r, use, req, cls }: { r: number; use: number; req: number; cls: string }) => {
     const c = 2 * Math.PI * r
     const a = (Math.min(100, req) / 100) * 2 * Math.PI - Math.PI / 2
     return (
       <>
-        <circle cx="40" cy="40" r={r} className="rg-bg" />
-        <circle cx="40" cy="40" r={r} className={`rg-arc ${cls} ${tone(use)}`} strokeDasharray={`${(Math.min(100, use) / 100) * c} ${c}`} transform="rotate(-90 40 40)" />
-        <line x1={40 + (r - 5) * Math.cos(a)} y1={40 + (r - 5) * Math.sin(a)} x2={40 + (r + 5) * Math.cos(a)} y2={40 + (r + 5) * Math.sin(a)} className="rg-mark" />
+        <circle cx={C} cy={C} r={r} className={`rg-bg ${cls}`} />
+        <circle cx={C} cy={C} r={r} className={`rg-arc ${cls} ${tone(use)}`} strokeDasharray={`${(Math.min(100, use) / 100) * c} ${c}`} transform={`rotate(-90 ${C} ${C})`} />
+        <line x1={C + (r - 5) * Math.cos(a)} y1={C + (r - 5) * Math.sin(a)} x2={C + (r + 5) * Math.cos(a)} y2={C + (r + 5) * Math.sin(a)} className="rg-mark" />
       </>
     )
   }
   return (
     <div>
       <div className="capmap-legend">
-        <span>anel externo = CPU · interno = memória</span>
+        <span><i className="lg ring-cpu" /> CPU (anel externo)</span>
+        <span><i className="lg ring-mem" /> Memória (anel interno)</span>
         <span>{metrics ? 'arco = uso real' : 'arco = reservado'} · traço = reservado</span>
       </div>
       <div className="rings">
@@ -408,19 +410,20 @@ function NodeRings({ nodes, metrics }: { nodes: NodeCapacity[]; metrics: boolean
           const mr = pct(n.memory.requests, n.memory.allocatable)
           const cu = n.cpu.usage != null ? pct(n.cpu.usage, n.cpu.allocatable) : cr
           const mu = n.memory.usage != null ? pct(n.memory.usage, n.memory.allocatable) : mr
-          const worst = Math.max(cr, mr, cu, mu)
           return (
-            <div key={n.name} className={`ring-card ${isWorker(n) ? '' : 'system'}`} title={`${n.name}\nCPU: uso ${fmtPct(cu)}, reservado ${fmtPct(cr)}\nMemória: uso ${fmtPct(mu)}, reservado ${fmtPct(mr)}\nPods: ${n.pods.count}/${n.pods.allocatable}`}>
-              <svg width="80" height="80" viewBox="0 0 80 80">
-                <Ring r={34} use={cu} req={cr} cls="cpu" />
-                <Ring r={24} use={mu} req={mr} cls="mem" />
-                <text x="40" y="44" textAnchor="middle" className={`ring-pct ${tone(worst)}`}>{fmtPct(worst)}</text>
+            <div key={n.name} className={`ring-card ${isWorker(n) ? '' : 'system'}`} title={`${n.name}\nCPU: uso ${fmtPct(cu)}, reservado ${fmtPct(cr)} de ${formatCores(n.cpu.allocatable)}\nMemória: uso ${fmtPct(mu)}, reservado ${fmtPct(mr)} de ${formatBytes(n.memory.allocatable)}\nPods: ${n.pods.count}/${n.pods.allocatable}`}>
+              <svg width="96" height="96" viewBox="0 0 96 96">
+                <Ring r={42} use={cu} req={cr} cls="cpu" />
+                <Ring r={31} use={mu} req={mr} cls="mem" />
+                <text x={C} y={C - 2} textAnchor="middle" className={`ring-pct cpu ${tone(cu)}`}>{fmtPct(cu)}</text>
+                <text x={C} y={C + 14} textAnchor="middle" className={`ring-pct mem ${tone(mu)}`}>{fmtPct(mu)}</text>
               </svg>
-              <div className="ring-name">{short(n.name)}{!isWorker(n) && <em> cp</em>}</div>
+              <div className="ring-name">{short(n.name)}{!isWorker(n) && <em>cp</em>}</div>
               <div className="ring-sub">
-                <span><Icon name="cpu" size={11} /> {fmtPct(cu)}</span>
-                <span><Icon name="memory" size={11} /> {fmtPct(mu)}</span>
+                <span className="cpu"><Icon name="cpu" size={12} /> CPU {fmtPct(cu)}</span>
+                <span className="mem"><Icon name="memory" size={12} /> RAM {fmtPct(mu)}</span>
               </div>
+              <div className="ring-req">reserva {fmtPct(cr)} · {fmtPct(mr)}</div>
             </div>
           )
         })}
