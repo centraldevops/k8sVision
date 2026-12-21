@@ -2,6 +2,14 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.3.0 — 21/12/2026
+
+- Visão geral com painel de Saúde e capacidade: alocável, reservado (requests), uso real e limits de CPU, memória e pods.
+- Validação da saúde por semáforo, checklist ou selo, com 11 verificações: nós, pressão, capacidade, pods pendentes, memória acima do reservado (por nó e por pod), memória perto do limit, desperdício de CPU, tolerância à perda de um nó e equilíbrio entre nós.
+- Gráficos de capacidade por nó: barras, anéis (CPU e RAM), mapa de calor, folga e bolhas animadas; em clusters grandes, mostra os 10 nós mais carregados.
+- Detalhe do pod: gráficos de CPU e memória por container (uso, request e limit, com cores) e abas com ícones.
+- Botão de excluir virou ícone de lixeira.
+
 ## 0.2.0 — 21/12/2026
 
 - Nome e visual K8sVision, com logo próprio (timão).
