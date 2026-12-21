@@ -1,0 +1,225 @@
+import type { KubeObject } from './resources'
+
+export type SourceKind = 'system' | 'linked' | 'imported'
+
+export interface ContextInfo {
+  /** Chave única: "<origem>::<contexto>". Dois kubeconfigs podem ter contextos com o mesmo nome. */
+  id: string
+  name: string
+  cluster: string
+  user: string
+  namespace?: string
+  server?: string
+  /** Caminho do arquivo lido. */
+  source: string
+  sourceId: string
+  sourceLabel: string
+  sourceKind: SourceKind
+}
+
+export interface KubeconfigSourceInfo {
+  id: string
+  label: string
+  kind: SourceKind
+  path: string
+  removable: boolean
+  error?: string
+}
+
+export interface KubeconfigPreview {
+  currentContext: string
+  contexts: { name: string; cluster: string; user: string; namespace?: string; server?: string; auth: string }[]
+  warnings: string[]
+}
+
+export interface ResourceRef {
+  apiVersion: string
+  kind: string
+  name: string
+  namespace?: string
+}
+
+export interface ClusterOverview {
+  version?: string
+  nodes: { total: number; ready: number }
+  pods: { total: number; running: number; pending: number; failed: number }
+  namespaces: number
+  cpu: { capacity: number; allocatable: number; usage?: number }
+  memory: { capacity: number; allocatable: number; usage?: number }
+  warnings: KubeObject[]
+  metricsAvailable: boolean
+}
+
+export interface PodMetric {
+  namespace: string
+  name: string
+  cpu: number
+  memory: number
+}
+
+export interface PortForwardInfo {
+  id: string
+  namespace: string
+  pod: string
+  remotePort: number
+  localPort: number
+}
+
+export interface HelmRelease {
+  name: string
+  namespace: string
+  revision: number
+  updated: string
+  status: string
+  chart: string
+  appVersion: string
+}
+
+export interface HelmRevision {
+  revision: number
+  updated: string
+  status: string
+  chart: string
+  appVersion: string
+  description: string
+}
+
+export interface HelmRepo {
+  name: string
+  url: string
+}
+
+export interface HelmChart {
+  name: string
+  version: string
+  appVersion: string
+  description: string
+}
+
+export interface HelmApi {
+  version(): Promise<string>
+  listReleases(namespace?: string): Promise<HelmRelease[]>
+  history(name: string, namespace: string): Promise<HelmRevision[]>
+  values(name: string, namespace: string, all: boolean): Promise<string>
+  manifest(name: string, namespace: string): Promise<string>
+  rollback(name: string, namespace: string, revision: number): Promise<void>
+  uninstall(name: string, namespace: string): Promise<void>
+  upgrade(opts: { name: string; namespace: string; chart: string; version?: string; values: string }): Promise<void>
+  install(opts: { name: string; namespace: string; chart: string; version?: string; values: string; createNamespace: boolean }): Promise<void>
+  repos(): Promise<HelmRepo[]>
+  addRepo(name: string, url: string): Promise<void>
+  removeRepo(name: string): Promise<void>
+  updateRepos(): Promise<void>
+  searchCharts(query: string, allVersions?: boolean): Promise<HelmChart[]>
+  chartValues(chart: string, version?: string): Promise<string>
+}
+
+/** O que a tela mostra agora; o renderer informa ao processo principal para a IA saber. */
+export interface AiAppState {
+  namespace?: string
+  view?: string
+  selected?: { kind?: string; name: string; namespace?: string }
+}
+
+/** Pedido da IA (via MCP) para abrir uma tela no app. */
+export interface AiNavigate {
+  kindId: string
+  name?: string
+  namespace?: string
+}
+
+export interface AiToolsState {
+  tools: { id: string; name: string; command: string; installUrl: string; install: string; found: boolean; path?: string }[]
+  selected: string
+  customCommand: string
+  mcp: { enabled: boolean; running: boolean; url?: string }
+}
+
+/** Interface exposta ao renderer pelo preload (window.kube). */
+export interface KubeApi {
+  // Clusters e contextos
+  listContexts(): Promise<{ contexts: ContextInfo[]; sources: KubeconfigSourceInfo[]; current?: string }>
+  /** Recebe o id do contexto (ContextInfo.id). */
+  useContext(id: string): Promise<void>
+  /** Abre o seletor de arquivos e devolve o texto do arquivo escolhido (não importa ainda). */
+  pickKubeconfigFile(): Promise<{ text: string; path: string; name: string } | null>
+  /** Valida o texto e mostra o que será importado, sem salvar nada. */
+  inspectKubeconfig(text: string): Promise<KubeconfigPreview>
+  /** Valida e guarda o kubeconfig no armazenamento do app (não mexe em ~/.kube/config). */
+  importKubeconfig(text: string, opts: { label: string; origin?: string }): Promise<{ added: number; sourceId: string; activated?: string; warnings: string[] }>
+  /** Kubeconfigs guardados pelo Lens/OpenLens neste computador (sem credenciais na resposta). */
+  findLensKubeconfigs(): Promise<{ path: string; file: string; preview?: KubeconfigPreview; error?: string; imported?: string }[]>
+  importLensKubeconfig(path: string, label: string): Promise<{ added: number; sourceId: string; activated?: string; warnings: string[] }>
+  removeKubeconfigSource(sourceId: string): Promise<void>
+  renameKubeconfigSource(sourceId: string, label: string): Promise<void>
+  // Recursos
+  listNamespaces(): Promise<string[]>
+  list(apiVersion: string, kind: string, namespace?: string): Promise<KubeObject[]>
+  get(ref: ResourceRef): Promise<KubeObject>
+  getYaml(ref: ResourceRef): Promise<string>
+  applyYaml(yaml: string): Promise<KubeObject>
+  /** Cria recursos (aceita vários documentos). Namespace padrão para os que não indicam um. */
+  createYaml(yaml: string, defaultNamespace?: string): Promise<{ created: string[] }>
+  remove(ref: ResourceRef): Promise<void>
+  scale(ref: ResourceRef, replicas: number): Promise<void>
+  restart(ref: ResourceRef): Promise<void>
+  setSuspend(ref: ResourceRef, suspend: boolean): Promise<void>
+  triggerCronJob(ref: ResourceRef): Promise<string>
+  cordon(node: string, unschedulable: boolean): Promise<void>
+  /** Isola o nó e remove os pods dele (exceto DaemonSets e pods estáticos). */
+  drain(node: string): Promise<{ evicted: number; skipped: number; failed: string[] }>
+  nodeMetrics(): Promise<{ name: string; cpu: number; memory: number }[]>
+  eventsFor(ref: ResourceRef): Promise<KubeObject[]>
+  // Painel
+  overview(): Promise<ClusterOverview>
+  podMetrics(namespace?: string): Promise<PodMetric[]>
+  // Logs (stream)
+  startLogs(opts: { id?: string; namespace: string; pod: string; container: string; tailLines?: number; previous?: boolean; timestamps?: boolean }): Promise<string>
+  stopLogs(id: string): Promise<void>
+  onLogs(cb: (id: string, chunk: string) => void): () => void
+  onLogsEnd(cb: (id: string, error?: string) => void): () => void
+  // Shell no pod
+  startExec(opts: { id?: string; namespace: string; pod: string; container: string; cols: number; rows: number }): Promise<string>
+  writeExec(id: string, data: string): void
+  resizeExec(id: string, cols: number, rows: number): void
+  stopExec(id: string): Promise<void>
+  /** Cria um pod privilegiado no nó e abre um shell no host; o pod é apagado ao fim da sessão. */
+  startNodeShell(opts: { id?: string; node: string; image: string; cols: number; rows: number }): Promise<string>
+  podsOnNode(node: string): Promise<KubeObject[]>
+  onExecData(cb: (id: string, chunk: string) => void): () => void
+  onExecExit(cb: (id: string, reason?: string) => void): () => void
+  // Port-forward
+  startPortForward(opts: { namespace: string; pod: string; remotePort: number; localPort?: number }): Promise<PortForwardInfo>
+  stopPortForward(id: string): Promise<void>
+  listPortForwards(): Promise<PortForwardInfo[]>
+  openExternal(url: string): Promise<void>
+  /** Ferramentas de IA externas (CLIs) e servidor MCP local. */
+  ai: {
+    status(): Promise<AiToolsState>
+    setTool(selected: string, customCommand?: string): Promise<void>
+    setMcp(enabled: boolean): Promise<void>
+    mcpConfig(): Promise<string>
+    /** Roda o instalador oficial (o renderer confirma antes). A saída chega por onInstallLog. */
+    install(id: string): Promise<{ ok: boolean; path?: string }>
+    onInstallLog(cb: (id: string, chunk: string) => void): () => void
+    /** Abre a ferramenta escolhida num terminal (PTY) dentro do app. */
+    launch(opts: { question?: string; cols?: number; rows?: number }): Promise<{ id: string; tool: string; context: string }>
+    write(id: string, data: string): void
+    resize(id: string, cols: number, rows: number): void
+    stop(id: string): Promise<void>
+    onData(cb: (id: string, data: string) => void): () => void
+    onExit(cb: (id: string, code: number) => void): () => void
+    reportState(state: AiAppState): void
+    onNavigate(cb: (nav: AiNavigate) => void): () => void
+  }
+  helm: HelmApi
+  /** Terminal local com KUBECONFIG apontando para o cluster ativo. */
+  terminal: {
+    open(): Promise<{ id: string; context: string; cwd: string }>
+    run(id: string, command: string): Promise<void>
+    interrupt(id: string): Promise<void>
+    close(id: string): Promise<void>
+    onData(cb: (id: string, chunk: string) => void): () => void
+    onExit(cb: (id: string, code: number | null, cwd: string) => void): () => void
+  }
+}

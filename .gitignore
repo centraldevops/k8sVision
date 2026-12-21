@@ -1,0 +1,20 @@
+node_modules/
+out/
+release/
+*.log
+.DS_Store
+
+# Prints de teste (ficam fora do repositório)
+/*.jpg
+/*.png
+
+# Nunca versionar credenciais
+kubeconfig*
+*.kubeconfig
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+.mcp.json

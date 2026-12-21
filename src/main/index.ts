@@ -1,0 +1,225 @@
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, delimiter, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { KubeApi, ResourceRef } from '@shared/api'
+import { errorMessage, KubeManager } from './kube'
+import { HelmManager } from './helm'
+import { StreamManager } from './streams'
+import { TerminalManager } from './terminal'
+import { AiTools } from './aitools'
+
+// Apps abertos pelo Finder/Dock não herdam o PATH do terminal. Plugins de autenticação
+// (aws, gke-gcloud-auth-plugin, kubelogin...) normalmente ficam nestas pastas.
+if (process.platform !== 'win32') {
+  const extra = ['/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/bin', join(homedir(), '.local', 'bin'), join(homedir(), 'bin')]
+  const current = (process.env.PATH ?? '').split(delimiter)
+  process.env.PATH = [...current, ...extra.filter((p) => !current.includes(p))].join(delimiter)
+}
+
+// Encerrar streams (logs, exec) cancela requisições em andamento; o AbortError resultante
+// às vezes escapa da biblioteca. Não é falha: não deve abrir a caixa de erro do Electron.
+const isAbort = (err: unknown) => (err as any)?.name === 'AbortError' || (err as any)?.code === 'ABORT_ERR'
+process.on('uncaughtException', (err) => {
+  if (isAbort(err)) return
+  console.error('Erro não tratado no processo principal:', err)
+  dialog.showErrorBox('Erro no K8sVision', String((err as Error)?.stack ?? err))
+})
+process.on('unhandledRejection', (reason) => {
+  if (!isAbort(reason)) console.error('Promise rejeitada sem tratamento:', reason)
+})
+
+const here = fileURLToPath(new URL('.', import.meta.url))
+let kube: KubeManager
+let streams: StreamManager
+let helm: HelmManager
+let terminals: TerminalManager
+let ai: AiTools
+let mainWindow: BrowserWindow | undefined
+
+function createWindow(): void {
+  const win = (mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 960,
+    minHeight: 600,
+    title: 'K8sVision',
+    backgroundColor: '#0f1419',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(here, '../preload/index.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  }))
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = undefined
+  })
+
+  // Links externos abrem no navegador padrão.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  } else {
+    void win.loadFile(join(here, '../renderer/index.html'))
+  }
+}
+
+/** Registra um handler IPC devolvendo mensagens de erro legíveis ao renderer. */
+function handle<A extends unknown[], R>(channel: string, fn: (event: Electron.IpcMainInvokeEvent, ...args: A) => R | Promise<R>): void {
+  ipcMain.handle(channel, async (event, ...args) => {
+    try {
+      return await fn(event, ...(args as A))
+    } catch (err) {
+      let msg = errorMessage(err)
+      // Mostra para qual endereço a conexão falhou: ajuda a ver se é o servidor certo.
+      if (msg.startsWith('Não foi possível conectar ao cluster')) {
+        try {
+          const server = kube.kc.getCurrentCluster()?.server
+          if (server) msg += ` Endereço: ${server}`
+        } catch {
+          /* sem cluster ativo */
+        }
+      }
+      throw new Error(msg)
+    }
+  })
+}
+
+function registerIpc(): void {
+  handle('contexts:list', () => kube.listContexts())
+  handle('contexts:use', (_e, id: string) => {
+    streams.stopAll()
+    kube.useContext(id)
+  })
+  handle('kubeconfig:pickFile', async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const kubeDir = join(homedir(), '.kube')
+    const opts: Electron.OpenDialogOptions = {
+      title: 'Escolher arquivo kubeconfig',
+      properties: ['openFile', 'showHiddenFiles'],
+      defaultPath: existsSync(kubeDir) ? kubeDir : homedir()
+    }
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    if (res.canceled || res.filePaths.length === 0) return null
+    const path = res.filePaths[0]
+    if (statSync(path).size > 2 * 1024 * 1024) throw new Error('O arquivo é grande demais para ser um kubeconfig.')
+    return { text: readFileSync(path, 'utf8'), path, name: basename(path) }
+  })
+  handle('kubeconfig:inspect', (_e, text: string) => kube.inspectKubeconfig(text))
+  handle('kubeconfig:findLens', () => kube.findLensKubeconfigs())
+  handle('kubeconfig:importLens', (_e, path: string, label: string) => {
+    streams.stopAll()
+    return kube.importLensKubeconfig(path, label)
+  })
+  handle('kubeconfig:import', (_e, text: string, opts: { label: string; origin?: string }) => {
+    streams.stopAll()
+    return kube.importKubeconfig(text, opts)
+  })
+  handle('kubeconfig:remove', (_e, sourceId: string) => {
+    streams.stopAll()
+    kube.removeSource(sourceId)
+  })
+  handle('kubeconfig:rename', (_e, sourceId: string, label: string) => kube.renameSource(sourceId, label))
+
+  handle('ns:list', () => kube.listNamespaces())
+  handle('res:list', (_e, apiVersion: string, kind: string, namespace?: string) => kube.list(apiVersion, kind, namespace))
+  handle('res:get', (_e, ref: ResourceRef) => kube.get(ref))
+  handle('res:yaml', (_e, ref: ResourceRef) => kube.getYaml(ref))
+  handle('res:apply', (_e, text: string) => kube.applyYaml(text))
+  handle('res:create', (_e, text: string, ns?: string) => kube.createYaml(text, ns))
+  handle('res:delete', (_e, ref: ResourceRef) => kube.remove(ref))
+  handle('res:scale', (_e, ref: ResourceRef, replicas: number) => kube.scale(ref, replicas))
+  handle('res:restart', (_e, ref: ResourceRef) => kube.restart(ref))
+  handle('res:suspend', (_e, ref: ResourceRef, suspend: boolean) => kube.setSuspend(ref, suspend))
+  handle('res:trigger', (_e, ref: ResourceRef) => kube.triggerCronJob(ref))
+  handle('res:cordon', (_e, node: string, value: boolean) => kube.cordon(node, value))
+  handle('res:drain', (_e, node: string) => kube.drain(node))
+  handle('res:podsOnNode', (_e, node: string) => kube.podsOnNode(node))
+  handle('cluster:nodeMetrics', () => kube.nodeMetrics())
+  handle('res:events', (_e, ref: ResourceRef) => kube.eventsFor(ref))
+
+  handle('cluster:overview', () => kube.overview())
+  handle('cluster:podMetrics', (_e, ns?: string) => kube.podMetrics(ns))
+
+  handle('logs:start', (e, opts: Parameters<KubeApi['startLogs']>[0]) => streams.startLogs(e.sender, opts))
+  handle('logs:stop', (_e, id: string) => streams.stopLogs(id))
+
+  handle('exec:start', (e, opts: Parameters<KubeApi['startExec']>[0]) => streams.startExec(e.sender, opts))
+  handle('exec:stop', (_e, id: string) => streams.stopExec(id))
+  handle('exec:nodeShell', (e, opts: Parameters<KubeApi['startNodeShell']>[0]) => streams.startNodeShell(e.sender, opts))
+  ipcMain.on('exec:write', (_e, id: string, data: string) => streams.writeExec(id, data))
+  ipcMain.on('exec:resize', (_e, id: string, cols: number, rows: number) => streams.resizeExec(id, cols, rows))
+
+  handle('pf:start', (_e, opts: Parameters<KubeApi['startPortForward']>[0]) => streams.startPortForward(opts))
+  handle('pf:stop', (_e, id: string) => streams.stopPortForward(id))
+  handle('pf:list', () => streams.listPortForwards())
+
+  handle('ai:status', () => ai.status())
+  handle('ai:setTool', (_e, selected: string, custom?: string) => ai.setTool(selected, custom))
+  handle('ai:setMcp', (_e, enabled: boolean) => ai.setMcp(enabled))
+  handle('ai:mcpConfig', () => ai.mcpConfig())
+  handle('ai:install', (e, id: string) => ai.install(id, (chunk) => !e.sender.isDestroyed() && e.sender.send('ai:installLog', id, chunk)))
+  handle('ai:launch', (e, opts: { question?: string; cols?: number; rows?: number }) =>
+    ai.launch({
+      ...(opts ?? {}),
+      onData: (id, d) => !e.sender.isDestroyed() && e.sender.send('ai:data', id, d),
+      onExit: (id, code) => !e.sender.isDestroyed() && e.sender.send('ai:exit', id, code)
+    })
+  )
+  ipcMain.on('ai:write', (_e, id: string, data: string) => ai.write(id, data))
+  ipcMain.on('ai:resize', (_e, id: string, cols: number, rows: number) => ai.resize(id, cols, rows))
+  handle('ai:stop', (_e, id: string) => ai.stop(id))
+  ipcMain.on('ai:state', (_e, state) => ai.reportState(state))
+
+  handle('term:open', () => terminals.open())
+  handle('term:run', (e, id: string, command: string) => terminals.run(e.sender, id, command))
+  handle('term:interrupt', (_e, id: string) => terminals.interrupt(id))
+  handle('term:close', (_e, id: string) => terminals.close(id))
+
+  const HELM_METHODS = [
+    'version', 'listReleases', 'history', 'values', 'manifest', 'rollback', 'uninstall', 'upgrade', 'install',
+    'repos', 'addRepo', 'removeRepo', 'updateRepos', 'searchCharts', 'chartValues'
+  ] as const
+  for (const m of HELM_METHODS) {
+    handle(`helm:${m}`, (_e, ...args: unknown[]) => (helm[m] as (...a: unknown[]) => Promise<unknown>).apply(helm, args))
+  }
+
+  handle('shell:open', (_e, url: string) => {
+    if (!/^https?:\/\//.test(url)) throw new Error('URL não permitida')
+    return shell.openExternal(url)
+  })
+}
+
+// O app se chamava Kubora: mantém a mesma pasta de dados para não perder os clusters importados.
+app.setPath('userData', join(app.getPath('appData'), 'Kubora'))
+
+app.whenReady().then(() => {
+  kube = new KubeManager()
+  streams = new StreamManager(() => kube.kc)
+  helm = new HelmManager(() => kube.kc)
+  terminals = new TerminalManager(() => kube.kc)
+  ai = new AiTools(kube, () => mainWindow)
+  void ai.init()
+  registerIpc()
+  createWindow()
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+})
+
+app.on('before-quit', () => {
+  streams?.stopAll()
+  terminals?.closeAll()
+  ai?.dispose()
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})
