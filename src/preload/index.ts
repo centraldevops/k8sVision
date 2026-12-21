@@ -35,6 +35,7 @@ const api: KubeApi = {
   eventsFor: (ref) => ipcRenderer.invoke('res:events', ref),
 
   overview: () => ipcRenderer.invoke('cluster:overview'),
+  capacity: () => ipcRenderer.invoke('cluster:capacity'),
   podMetrics: (ns) => ipcRenderer.invoke('cluster:podMetrics', ns),
 
   startLogs: (opts) => ipcRenderer.invoke('logs:start', opts),

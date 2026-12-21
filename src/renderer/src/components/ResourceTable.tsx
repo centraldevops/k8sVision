@@ -11,6 +11,8 @@ interface Props {
   refreshKey: number
   onSelect(o: KubeObject): void
   onCreate?(): void
+  /** Conteúdo abaixo da tabela (ex.: painel de saúde em Nós). */
+  footer?: React.ReactNode
 }
 
 const POLL_MS = 5000
@@ -44,7 +46,7 @@ function parseMemory(q?: string): number {
   return parseFloat(m[1]) * (u[m[2]] ?? 1)
 }
 
-export function ResourceTable({ kind, namespace, selectedUid, refreshKey, onSelect, onCreate }: Props) {
+export function ResourceTable({ kind, namespace, selectedUid, refreshKey, onSelect, onCreate, footer }: Props) {
   const [items, setItems] = useState<KubeObject[] | null>(null)
   const [metrics, setMetrics] = useState<Map<string, PodMetric>>(new Map())
   const [nodeMetrics, setNodeMetrics] = useState<Map<string, { cpu: number; memory: number }>>(new Map())
@@ -195,7 +197,7 @@ export function ResourceTable({ kind, namespace, selectedUid, refreshKey, onSele
   }
 
   return (
-    <div className="table-view">
+    <div className={`table-view ${footer ? 'with-footer' : ''}`}>
       <div className="toolbar">
         <h2>{kind.label}</h2>
         <span className="count">{items ? `${rows.length} itens` : ''}</span>
@@ -285,6 +287,7 @@ export function ResourceTable({ kind, namespace, selectedUid, refreshKey, onSele
           </table>
         </div>
       )}
+      {footer}
     </div>
   )
 }

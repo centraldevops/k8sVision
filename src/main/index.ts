@@ -146,6 +146,7 @@ function registerIpc(): void {
   handle('res:events', (_e, ref: ResourceRef) => kube.eventsFor(ref))
 
   handle('cluster:overview', () => kube.overview())
+  handle('cluster:capacity', () => kube.capacity())
   handle('cluster:podMetrics', (_e, ns?: string) => kube.podMetrics(ns))
 
   handle('logs:start', (e, opts: Parameters<KubeApi['startLogs']>[0]) => streams.startLogs(e.sender, opts))

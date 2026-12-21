@@ -50,6 +50,27 @@ export interface ClusterOverview {
   metricsAvailable: boolean
 }
 
+/** Capacidade de um nó: alocável, o que os pods reservam (requests/limits) e o uso real. */
+export interface NodeCapacity {
+  name: string
+  roles: string[]
+  ready: boolean
+  unschedulable: boolean
+  /** Condições de pressão ativas (MemoryPressure, DiskPressure, PIDPressure, NetworkUnavailable). */
+  pressures: string[]
+  /** Nó com taint NoSchedule/NoExecute (ex.: control-plane): não recebe pods comuns. */
+  tainted: boolean
+  cpu: { allocatable: number; requests: number; limits: number; usage?: number }
+  memory: { allocatable: number; requests: number; limits: number; usage?: number }
+  pods: { allocatable: number; count: number }
+}
+
+export interface ClusterCapacity {
+  nodes: NodeCapacity[]
+  pending: { name: string; namespace: string; reason: string }[]
+  metricsAvailable: boolean
+}
+
 export interface PodMetric {
   namespace: string
   name: string
@@ -174,6 +195,8 @@ export interface KubeApi {
   eventsFor(ref: ResourceRef): Promise<KubeObject[]>
   // Painel
   overview(): Promise<ClusterOverview>
+  /** Dados para o painel de saúde e capacidade da tela de Nós. */
+  capacity(): Promise<ClusterCapacity>
   podMetrics(namespace?: string): Promise<PodMetric[]>
   // Logs (stream)
   startLogs(opts: { id?: string; namespace: string; pod: string; container: string; tailLines?: number; previous?: boolean; timestamps?: boolean }): Promise<string>

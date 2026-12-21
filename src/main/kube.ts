@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import * as k8s from '@kubernetes/client-node'
 import { dump, load, loadAll } from 'js-yaml'
-import type { ClusterOverview, ContextInfo, KubeconfigPreview, KubeconfigSourceInfo, PodMetric, ResourceRef, SourceKind } from '@shared/api'
+import type { ClusterCapacity, ClusterOverview, ContextInfo, NodeCapacity, KubeconfigPreview, KubeconfigSourceInfo, PodMetric, ResourceRef, SourceKind } from '@shared/api'
 import type { KubeObject } from '@shared/resources'
 import { parseKubeconfig } from './kubeconfig'
 import { importsDir, loadSettings, saveSettings } from './settings'
@@ -527,6 +527,60 @@ export class KubeManager {
     return (res.items as unknown as KubeObject[])
       .map(clean)
       .sort((a, b) => timeOf(b) - timeOf(a))
+  }
+
+  /** Capacidade por nó: alocável, soma de requests/limits dos pods ativos e uso real (metrics-server). */
+  async capacity(): Promise<ClusterCapacity> {
+    const [nodes, pods] = await Promise.all([this.core.listNode(), this.core.listPodForAllNamespaces()])
+    let usage = new Map<string, { cpu: number; memory: number }>()
+    let metricsAvailable = false
+    try {
+      const m = await new k8s.Metrics(this.kc).getNodeMetrics()
+      usage = new Map(m.items.map((x) => [x.metadata.name, { cpu: parseCpu(x.usage.cpu), memory: parseMemory(x.usage.memory) }]))
+      metricsAvailable = true
+    } catch {
+      /* sem metrics-server */
+    }
+    const active = pods.items.filter((p) => p.status?.phase !== 'Succeeded' && p.status?.phase !== 'Failed')
+    // Request efetivo do pod: maior entre a soma dos containers e cada init container.
+    const podRes = (p: k8s.V1Pod, kind: 'requests' | 'limits', res: 'cpu' | 'memory') => {
+      const parse = res === 'cpu' ? parseCpu : parseMemory
+      const val = (c: k8s.V1Container) => parse((c.resources?.[kind] as Record<string, string> | undefined)?.[res])
+      const main = (p.spec?.containers ?? []).reduce((a, c) => a + val(c), 0)
+      const init = Math.max(0, ...(p.spec?.initContainers ?? []).map(val))
+      return Math.max(main, init)
+    }
+    const byNode = new Map<string, k8s.V1Pod[]>()
+    for (const p of active) {
+      const n = p.spec?.nodeName
+      if (n) byNode.set(n, [...(byNode.get(n) ?? []), p])
+    }
+    const sum = (list: k8s.V1Pod[], kind: 'requests' | 'limits', res: 'cpu' | 'memory') => list.reduce((a, p) => a + podRes(p, kind, res), 0)
+    const result: NodeCapacity[] = nodes.items.map((n) => {
+      const name = n.metadata?.name ?? ''
+      const list = byNode.get(name) ?? []
+      const conds = n.status?.conditions ?? []
+      const labels = n.metadata?.labels ?? {}
+      return {
+        name,
+        roles: Object.keys(labels).filter((k) => k.startsWith('node-role.kubernetes.io/')).map((k) => k.split('/')[1] || labels[k]).filter(Boolean),
+        ready: conds.some((c) => c.type === 'Ready' && c.status === 'True'),
+        unschedulable: !!n.spec?.unschedulable,
+        pressures: conds.filter((c) => c.type !== 'Ready' && c.status === 'True').map((c) => c.type),
+        tainted: (n.spec?.taints ?? []).some((t) => t.effect === 'NoSchedule' || t.effect === 'NoExecute'),
+        cpu: { allocatable: parseCpu(n.status?.allocatable?.cpu), requests: sum(list, 'requests', 'cpu'), limits: sum(list, 'limits', 'cpu'), usage: usage.get(name)?.cpu },
+        memory: { allocatable: parseMemory(n.status?.allocatable?.memory), requests: sum(list, 'requests', 'memory'), limits: sum(list, 'limits', 'memory'), usage: usage.get(name)?.memory },
+        pods: { allocatable: Number(n.status?.allocatable?.pods ?? 0), count: list.length }
+      }
+    })
+    const pending = active
+      .filter((p) => p.status?.phase === 'Pending')
+      .map((p) => {
+        const sched = p.status?.conditions?.find((c) => c.type === 'PodScheduled' && c.status === 'False')
+        const waiting = p.status?.containerStatuses?.find((c) => c.state?.waiting)?.state?.waiting?.reason
+        return { name: p.metadata?.name ?? '', namespace: p.metadata?.namespace ?? '', reason: sched?.message || sched?.reason || waiting || 'Aguardando' }
+      })
+    return { nodes: result, pending, metricsAvailable }
   }
 
   async overview(): Promise<ClusterOverview> {
