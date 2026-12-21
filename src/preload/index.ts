@@ -38,6 +38,8 @@ const api: KubeApi = {
 
   overview: () => ipcRenderer.invoke('cluster:overview'),
   capacity: () => ipcRenderer.invoke('cluster:capacity'),
+  history: () => ipcRenderer.invoke('cluster:history'),
+  workloads: () => ipcRenderer.invoke('cluster:workloads'),
   podMetrics: (ns) => ipcRenderer.invoke('cluster:podMetrics', ns),
 
   startLogs: (opts) => ipcRenderer.invoke('logs:start', opts),

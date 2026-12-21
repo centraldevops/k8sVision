@@ -3,14 +3,14 @@ import type { ClusterCapacity, NodeCapacity } from '@shared/api'
 import { errorText, formatBytes, formatCores, kube } from '../util'
 import { Icon } from './icons'
 
-type Level = 'ok' | 'info' | 'warn' | 'error'
-interface Check {
+export type Level = 'ok' | 'info' | 'warn' | 'error'
+export interface Check {
   cat: string
   label: string
   level: Level
   text: string
 }
-interface Finding {
+export interface Finding {
   level: Level
   title: string
   detail: string
@@ -25,9 +25,9 @@ const short = (name: string) => {
 }
 
 /** Nós que recebem pods comuns: prontos, sem cordon e sem taint NoSchedule (control-plane). */
-const isWorker = (n: NodeCapacity) => n.ready && !n.unschedulable && !n.tainted
+export const isWorker = (n: NodeCapacity) => n.ready && !n.unschedulable && !n.tainted
 
-function analyze(cap: ClusterCapacity) {
+export function analyze(cap: ClusterCapacity) {
   const workers = cap.nodes.filter(isWorker)
   const pool = workers.length ? workers : cap.nodes
   const tot = (f: (n: NodeCapacity) => number) => pool.reduce((a, n) => a + f(n), 0)

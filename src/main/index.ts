@@ -9,6 +9,7 @@ import { HelmManager } from './helm'
 import { StreamManager } from './streams'
 import { TerminalManager } from './terminal'
 import { AiTools } from './aitools'
+import { History } from './history'
 
 // Apps abertos pelo Finder/Dock não herdam o PATH do terminal. Plugins de autenticação
 // (aws, gke-gcloud-auth-plugin, kubelogin...) normalmente ficam nestas pastas.
@@ -32,6 +33,7 @@ process.on('unhandledRejection', (reason) => {
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 let kube: KubeManager
+let history: History
 let streams: StreamManager
 let helm: HelmManager
 let terminals: TerminalManager
@@ -99,6 +101,7 @@ function registerIpc(): void {
   handle('contexts:use', (_e, id: string) => {
     streams.stopAll()
     kube.useContext(id)
+    void history.tick()
   })
   handle('kubeconfig:pickFile', async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender)
@@ -154,6 +157,8 @@ function registerIpc(): void {
 
   handle('cluster:overview', () => kube.overview())
   handle('cluster:capacity', () => kube.capacity())
+  handle('cluster:history', () => history.get())
+  handle('cluster:workloads', () => kube.workloads())
   handle('cluster:podMetrics', (_e, ns?: string) => kube.podMetrics(ns))
 
   handle('logs:start', (e, opts: Parameters<KubeApi['startLogs']>[0]) => streams.startLogs(e.sender, opts))
@@ -214,6 +219,8 @@ app.whenReady().then(() => {
   helm = new HelmManager(() => kube.kc)
   terminals = new TerminalManager(() => kube.kc)
   ai = new AiTools(kube, () => mainWindow)
+  history = new History(kube)
+  history.start()
   void ai.init()
   registerIpc()
   createWindow()
@@ -226,6 +233,7 @@ app.on('before-quit', () => {
   streams?.stopAll()
   terminals?.closeAll()
   ai?.dispose()
+  history?.stop()
 })
 
 app.on('window-all-closed', () => {

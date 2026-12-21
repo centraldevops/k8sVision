@@ -208,6 +208,19 @@ function Main() {
     [kinds]
   )
 
+  /** Abre um objeto vindo da Visão geral (alertas, nós) na tela do recurso. */
+  const openObject = async (ref: { kind: string; apiVersion?: string; name: string; namespace?: string }) => {
+    const k = kinds.find((x) => x.kind === ref.kind && (!ref.apiVersion || x.apiVersion === ref.apiVersion)) ?? kinds.find((x) => x.kind === ref.kind)
+    if (!k) return
+    setView({ type: 'resource', kind: k })
+    setSelected(undefined)
+    try {
+      setSelected(await kube().get({ apiVersion: k.apiVersion, kind: k.kind, name: ref.name, namespace: k.namespaced ? ref.namespace : undefined }))
+    } catch (err) {
+      dialog.notify(errorText(err), 'error')
+    }
+  }
+
   const changeView = (v: View) => {
     setView(v)
     setSelected(undefined)
@@ -292,7 +305,7 @@ function Main() {
           ) : (
             <>
               <div className="primary-pane">
-                {view.type === 'overview' && <Overview refreshKey={refreshKey} />}
+                {view.type === 'overview' && <Overview refreshKey={refreshKey} onOpen={(r) => void openObject(r)} />}
                 {view.type === 'portforwards' && <PortForwards />}
                 {view.type === 'settings' && (
                   <div className="prefs-scroll">

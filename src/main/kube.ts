@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import * as k8s from '@kubernetes/client-node'
 import { dump, load, loadAll } from 'js-yaml'
-import type { ClusterCapacity, ClusterOverview, ContextInfo, NodeCapacity, KubeconfigPreview, KubeconfigSourceInfo, PodMetric, ResourceRef, SourceKind } from '@shared/api'
+import type { WorkloadSummary, ClusterCapacity, ClusterOverview, ContextInfo, NodeCapacity, KubeconfigPreview, KubeconfigSourceInfo, PodMetric, ResourceRef, SourceKind } from '@shared/api'
 import type { KubeObject } from '@shared/resources'
 import { parseKubeconfig } from './kubeconfig'
 import { importsDir, loadSettings, saveSettings } from './settings'
@@ -341,6 +341,44 @@ export class KubeManager {
 
   private get objects() {
     return k8s.KubernetesObjectApi.makeApiClient(this.kc)
+  }
+
+  /** Chave do cluster ativo, usada para separar o histórico por cluster. */
+  currentKey(): string | undefined {
+    return this.active ? keyOf(this.active.source.id, this.active.context) : undefined
+  }
+
+  /** Quantos pods estão em execução agora. */
+  async runningPods(): Promise<number> {
+    const res = await this.core.listPodForAllNamespaces({ fieldSelector: 'status.phase=Running' })
+    return res.items.length
+  }
+
+  async workloads(): Promise<WorkloadSummary> {
+    const apps = this.kc.makeApiClient(k8s.AppsV1Api)
+    const batch = this.kc.makeApiClient(k8s.BatchV1Api)
+    const empty = { items: [] as never[] }
+    const [deps, sts, dss, jobs, svcs] = await Promise.all([
+      apps.listDeploymentForAllNamespaces().catch(() => empty),
+      apps.listStatefulSetForAllNamespaces().catch(() => empty),
+      apps.listDaemonSetForAllNamespaces().catch(() => empty),
+      batch.listJobForAllNamespaces().catch(() => empty),
+      this.core.listServiceForAllNamespaces().catch(() => empty)
+    ])
+    return {
+      deployments: { total: deps.items.length, ready: (deps.items as k8s.V1Deployment[]).filter((d) => (d.status?.readyReplicas ?? 0) >= (d.spec?.replicas ?? 1)).length },
+      statefulsets: { total: sts.items.length, ready: (sts.items as k8s.V1StatefulSet[]).filter((s) => (s.status?.readyReplicas ?? 0) >= (s.spec?.replicas ?? 1)).length },
+      daemonsets: {
+        total: dss.items.length,
+        ready: (dss.items as k8s.V1DaemonSet[]).filter((d) => (d.status?.numberReady ?? 0) >= (d.status?.desiredNumberScheduled ?? 0)).length
+      },
+      jobs: {
+        succeeded: (jobs.items as k8s.V1Job[]).filter((j) => (j.status?.succeeded ?? 0) > 0).length,
+        failed: (jobs.items as k8s.V1Job[]).filter((j) => (j.status?.failed ?? 0) > 0 && !(j.status?.succeeded ?? 0)).length,
+        active: (jobs.items as k8s.V1Job[]).filter((j) => (j.status?.active ?? 0) > 0).length
+      },
+      services: svcs.items.length
+    }
   }
 
   private get core() {

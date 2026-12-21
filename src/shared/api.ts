@@ -73,6 +73,24 @@ export interface ClusterCapacity {
   metricsAvailable: boolean
 }
 
+/** Amostra do histórico coletado pelo app (a cada 30 s, última hora). */
+export interface HistorySample {
+  t: number
+  cpu: number
+  memory: number
+  pods?: number
+  nodes: Record<string, { cpu: number; memory: number }>
+}
+
+/** Resumo dos workloads do cluster: prontos × total. */
+export interface WorkloadSummary {
+  deployments: { ready: number; total: number }
+  statefulsets: { ready: number; total: number }
+  daemonsets: { ready: number; total: number }
+  jobs: { succeeded: number; failed: number; active: number }
+  services: number
+}
+
 export interface PodMetric {
   namespace: string
   name: string
@@ -202,6 +220,9 @@ export interface KubeApi {
   overview(): Promise<ClusterOverview>
   /** Dados para o painel de saúde e capacidade da tela de Nós. */
   capacity(): Promise<ClusterCapacity>
+  /** Histórico da última hora (amostrado pelo app). */
+  history(): Promise<HistorySample[]>
+  workloads(): Promise<WorkloadSummary>
   podMetrics(namespace?: string): Promise<PodMetric[]>
   // Logs (stream)
   startLogs(opts: { id?: string; namespace: string; pod: string; container: string; tailLines?: number; previous?: boolean; timestamps?: boolean }): Promise<string>
