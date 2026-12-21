@@ -524,3 +524,45 @@ table.clickable tbody tr:hover { background: var(--bg-3); }
 .health .verdict { color: var(--text); }
 .verdict > svg { flex-shrink: 0; }
 .verdict.ok .verdict-label { color: #31c48d; } .verdict.warn .verdict-label { color: #e3a008; } .verdict.error .verdict-label { color: #f05252; }
+
+/* ---- Validação de saúde v2 ---- */
+.verdict.v2 { flex-direction: column; align-items: stretch; gap: 8px; }
+.v-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.v-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.v-switch button { background: none; border: 0; color: var(--muted); font-size: 11px; padding: 2px 8px; cursor: pointer; }
+.v-switch button.on { background: var(--bg); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+.sem { display: flex; flex-direction: column; gap: 4px; }
+.sem-item { display: grid; grid-template-columns: 12px 92px 62px 1fr; align-items: center; gap: 8px; font-size: 12px; }
+.sem-light { width: 10px; height: 10px; border-radius: 50%; background: #31c48d; box-shadow: 0 0 8px #31c48d; }
+.sem-item.info .sem-light { background: #8ab4f8; box-shadow: 0 0 8px #8ab4f8; }
+.sem-item.warn .sem-light { background: #e3a008; box-shadow: 0 0 8px #e3a008; }
+.sem-item.error .sem-light { background: #f05252; box-shadow: 0 0 8px #f05252; animation: sem-blink 1.2s infinite; }
+@keyframes sem-blink { 50% { opacity: .35; } }
+.sem-cat { font-weight: 600; }
+.sem-word { font-weight: 700; font-size: 11px; text-transform: uppercase; }
+.sem-word.info { color: #8ab4f8; }
+.sem-why { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ckl-total { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.ckl-total b { font-size: 18px; color: var(--text); }
+.ckl-bar { display: inline-flex; gap: 2px; margin-left: auto; }
+.ckl-bar i { width: 14px; height: 6px; border-radius: 2px; background: #31c48d; }
+.ckl-bar i.info { background: #8ab4f8; } .ckl-bar i.warn { background: #e3a008; } .ckl-bar i.error { background: #f05252; }
+.ckl ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.ckl li { display: grid; grid-template-columns: 18px auto 1fr; gap: 6px; align-items: center; font-size: 12px; }
+.ckl-mark { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; color: #0b1015; background: #31c48d; }
+.ckl li.info .ckl-mark { background: #8ab4f8; } .ckl li.warn .ckl-mark { background: #e3a008; } .ckl li.error .ckl-mark { background: #f05252; }
+.ckl-text { color: var(--muted); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ckl li.ok .ckl-label { color: var(--muted); }
+.selo { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.selo-badge { display: inline-flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 800; letter-spacing: 1px; padding: 6px 16px 6px 8px; border-radius: 10px; border: 2px solid #31c48d; color: #31c48d; background: rgba(49,196,141,.08); }
+.selo-badge.info { border-color: #8ab4f8; color: #8ab4f8; background: rgba(138,180,248,.08); }
+.selo-badge.warn { border-color: #e3a008; color: #e3a008; background: rgba(227,160,8,.08); }
+.selo-badge.error { border-color: #f05252; color: #f05252; background: rgba(240,82,82,.1); }
+.selo-icon { width: 30px; height: 30px; border-radius: 50%; background: currentColor; display: inline-flex; align-items: center; justify-content: center; }
+.selo-icon { color: inherit; } .selo-badge .selo-icon { font-size: 18px; text-shadow: none; }
+.selo-badge .selo-icon::first-letter { color: #0b1015; }
+.selo-sub { font-size: 12px; color: var(--muted); }
+.selo-counts { display: flex; gap: 12px; font-size: 12px; font-weight: 600; }
+.selo-counts .info { color: #8ab4f8; }
+.selo-icon b { color: #0b1015; }
+.health .sem-cat { color: var(--text); } .health .ckl-label { color: var(--text); }

@@ -4,6 +4,12 @@ import { errorText, formatBytes, formatCores, kube } from '../util'
 import { Icon } from './icons'
 
 type Level = 'ok' | 'info' | 'warn' | 'error'
+interface Check {
+  cat: string
+  label: string
+  level: Level
+  text: string
+}
 interface Finding {
   level: Level
   title: string
@@ -109,8 +115,28 @@ function analyze(cap: ClusterCapacity) {
       : f.some((x) => x.title === 'Superdimensionado')
         ? { level: 'info', label: 'Superdimensionado' }
         : { level: 'ok', label: 'Saudável' }
+  // Verificações objetivas, agrupadas por categoria (usadas pelas formas de validação).
+  const rank: Record<Level, number> = { ok: 0, info: 1, warn: 2, error: 3 }
+  const has = (re: RegExp) => f.filter((x) => re.test(x.title)).sort((p, q) => rank[q.level] - rank[p.level])[0]
+  const chk = (cat: string, label: string, hit: Finding | undefined, okText: string): Check => ({
+    cat,
+    label,
+    level: hit ? hit.level : 'ok',
+    text: hit ? hit.title : okText
+  })
+  const checks: Check[] = [
+    chk('Nós', 'Todos os nós prontos', has(/fora do ar/), `${cap.nodes.filter((n) => n.ready).length}/${cap.nodes.length} prontos`),
+    chk('Nós', 'Sem pressão de memória/disco', has(/^Pressão/), 'nenhuma pressão'),
+    chk('Capacidade', 'Reserva de CPU e memória', has(/Sub-dimensionado|Margem apertada/), `maior reserva ${fmtPct(reqMax)}`),
+    chk('Capacidade', 'Uso real dentro do limite', has(/Uso real alto/), cap.metricsAvailable ? `CPU ${fmtPct(r.cpuUse)} · RAM ${fmtPct(r.memUse)}` : 'sem métricas'),
+    chk('Capacidade', 'Limite de pods', has(/limite de pods/), `${fmtPct(r.podsPct)} usado`),
+    chk('Agendamento', 'Pods agendados', has(/pendente/), 'nenhum pendente'),
+    chk('Eficiência', 'Reservas coerentes com o uso', has(/acima do reservado|inflados|Overcommit/), 'reservas próximas do uso'),
+    chk('Resiliência', 'Aguenta perder 1 nó', has(/N\+1/), 'sim'),
+    chk('Resiliência', 'Nós equilibrados', has(/desequilibrados/), 'carga distribuída')
+  ]
   if (!f.length) f.push({ level: 'ok', title: 'Nenhum problema encontrado', detail: 'Capacidade, pressão dos nós e agendamento estão dentro do esperado.' })
-  return { workers: pool, cpu, mem, pods, r, headroom, n1, findings: f, score, lost, verdict }
+  return { workers: pool, cpu, mem, pods, r, headroom, n1, findings: f, score, lost, verdict, checks }
 }
 
 /** Painel de saúde e capacidade exibido abaixo da tabela de Nós. */
@@ -146,38 +172,7 @@ export function ClusterHealth({ refreshKey }: { refreshKey: number }) {
         </span>
       </div>
       <div className="health-grid">
-        <div className={`verdict ${a.verdict.level}`}>
-          <ScoreRing score={a.score} level={a.verdict.level} />
-          <div className="verdict-body">
-            <div className="verdict-kicker">Nota de saúde do cluster</div>
-            <div className="verdict-label">
-              {a.score}/100 · {a.verdict.label}
-            </div>
-            <div className="verdict-why" title="A nota começa em 100 e perde 25 pontos por problema grave, 10 por ponto de atenção e 3 por aviso. Os itens estão listados no diagnóstico.">
-              {a.lost.length ? (
-                <>
-                  Perdeu pontos por:{' '}
-                  {a.lost.map((l, i) => (
-                    <span key={i} className={`chip ${l.level}`}>
-                      {l.title} <b>−{l.points}</b>
-                    </span>
-                  ))}
-                </>
-              ) : (
-                'Nenhum problema encontrado.'
-              )}
-            </div>
-            <div className="verdict-facts">
-              <span title="Quantos pods com o consumo médio atual (CPU e memória reservadas) ainda cabem nos nós de trabalho.">
-                <Icon name="workloads" size={13} /> Espaço para <b>+{a.headroom}</b> pods
-              </span>
-              <span title="Se o maior nó cair, os pods dele cabem nos outros nós? (redundância N+1)">
-                <Icon name="nodes" size={13} /> Aguenta perder 1 nó:{' '}
-                {a.n1 ? <b className="ok">sim</b> : <b className="warn">não</b>}
-              </span>
-            </div>
-          </div>
-        </div>
+        <Verdict a={a} />
         <Kpi icon="cpu" label="CPU" alloc={formatCores(a.cpu.alloc)} req={a.r.cpuReq} use={cap.metricsAvailable ? a.r.cpuUse : undefined} lim={a.r.cpuLim} />
         <Kpi icon="memory" label="Memória" alloc={formatBytes(a.mem.alloc)} req={a.r.memReq} use={cap.metricsAvailable ? a.r.memUse : undefined} lim={a.r.memLim} />
         <Kpi icon="workloads" label="Pods" alloc={String(a.pods.alloc)} req={a.r.podsPct} reqLabel={`${a.pods.count} em execução`} />
@@ -601,6 +596,126 @@ function NodeHeadroom({ nodes }: { nodes: NodeCapacity[] }) {
             <span className="hr-free"><Icon name="cpu" size={11} /> {formatCores(r.freeCpu)} · <Icon name="memory" size={11} /> {formatBytes(r.freeMem)}</span>
           </div>
         ))}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Formas de validar a saúde (em avaliação): semáforo, checklist e selo.
+// ---------------------------------------------------------------------------
+
+type Analysis = ReturnType<typeof analyze>
+type VerdictId = 'semaforo' | 'checklist' | 'selo'
+const LEVEL_WORD: Record<Level, string> = { ok: 'OK', info: 'Aviso', warn: 'Atenção', error: 'Crítico' }
+const RANK: Record<Level, number> = { ok: 0, info: 1, warn: 2, error: 3 }
+const worst = (ls: Level[]) => ls.reduce<Level>((a, b) => (RANK[b] > RANK[a] ? b : a), 'ok')
+const MARK: Record<Level, string> = { ok: '✓', info: 'i', warn: '!', error: '✕' }
+
+function Verdict({ a }: { a: Analysis }) {
+  const [id, setId] = useState<VerdictId>(() => (localStorage.getItem('k8sv.verdict') as VerdictId) || 'semaforo')
+  const pick = (v: VerdictId) => {
+    setId(v)
+    localStorage.setItem('k8sv.verdict', v)
+  }
+  const overall = worst(a.checks.map((c) => c.level))
+  return (
+    <div className={`verdict v2 ${overall}`}>
+      <div className="v-head">
+        <span className="verdict-kicker">Saúde do cluster</span>
+        <div className="v-switch">
+          {(['semaforo', 'checklist', 'selo'] as VerdictId[]).map((v) => (
+            <button key={v} className={id === v ? 'on' : ''} onClick={() => pick(v)}>
+              {v === 'semaforo' ? 'Semáforo' : v === 'checklist' ? 'Checklist' : 'Selo'}
+            </button>
+          ))}
+        </div>
+      </div>
+      {id === 'semaforo' && <Semaforo a={a} />}
+      {id === 'checklist' && <Checklist a={a} />}
+      {id === 'selo' && <Selo a={a} overall={overall} />}
+      <div className="verdict-facts">
+        <span title="Quantos pods com o consumo médio atual ainda cabem nos nós de trabalho.">
+          <Icon name="workloads" size={13} /> Espaço para <b>+{a.headroom}</b> pods
+        </span>
+        <span title="Se o maior nó cair, os pods dele cabem nos outros nós?">
+          <Icon name="nodes" size={13} /> Aguenta perder 1 nó: {a.n1 ? <b className="ok">sim</b> : <b className="warn">não</b>}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+/** A: uma luz por categoria, com a palavra do estado e o motivo. */
+function Semaforo({ a }: { a: Analysis }) {
+  const cats = [...new Set(a.checks.map((c) => c.cat))]
+  return (
+    <div className="sem">
+      {cats.map((cat) => {
+        const items = a.checks.filter((c) => c.cat === cat)
+        const lv = worst(items.map((c) => c.level))
+        const bad = items.filter((c) => c.level !== 'ok')
+        return (
+          <div key={cat} className={`sem-item ${lv}`} title={items.map((c) => `${MARK[c.level]} ${c.label}: ${c.text}`).join('\n')}>
+            <span className="sem-light" />
+            <span className="sem-cat">{cat}</span>
+            <span className={`sem-word ${lv}`}>{LEVEL_WORD[lv]}</span>
+            <span className="sem-why">{bad.length ? bad.map((c) => c.text).join(' · ') : items[0].text}</span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** B: lista de verificações com aprovado/atenção/falha e o total aprovado. */
+function Checklist({ a }: { a: Analysis }) {
+  const ok = a.checks.filter((c) => c.level === 'ok').length
+  return (
+    <div className="ckl">
+      <div className="ckl-total">
+        <b>{ok}</b> de {a.checks.length} verificações aprovadas
+        <span className="ckl-bar">
+          {a.checks.map((c, i) => <i key={i} className={c.level} />)}
+        </span>
+      </div>
+      <ul>
+        {[...a.checks]
+          .sort((x, y) => RANK[y.level] - RANK[x.level])
+          .map((c, i) => (
+            <li key={i} className={c.level}>
+              <span className="ckl-mark">{MARK[c.level]}</span>
+              <span className="ckl-label">{c.label}</span>
+              <span className="ckl-text">{c.text}</span>
+            </li>
+          ))}
+      </ul>
+    </div>
+  )
+}
+
+/** C: um selo grande com o estado geral e a contagem por gravidade. */
+function Selo({ a, overall }: { a: Analysis; overall: Level }) {
+  const n = (l: Level) => a.checks.filter((c) => c.level === l).length
+  const title = { ok: 'TUDO CERTO', info: 'OK, COM AVISOS', warn: 'ATENÇÃO', error: 'CRÍTICO' }[overall]
+  const sub = {
+    ok: 'Nenhum problema encontrado nas verificações.',
+    info: 'Funciona bem; há oportunidades de ajuste.',
+    warn: 'Funciona, mas há riscos que merecem ação.',
+    error: 'Há problemas que afetam o cluster agora.'
+  }[overall]
+  return (
+    <div className="selo">
+      <div className={`selo-badge ${overall}`}>
+        <span className="selo-icon"><b>{MARK[overall]}</b></span>
+        <span>{title}</span>
+      </div>
+      <div className="selo-sub">{sub}</div>
+      <div className="selo-counts">
+        <span className="error">{n('error')} crítico(s)</span>
+        <span className="warn">{n('warn')} atenção</span>
+        <span className="info">{n('info')} aviso(s)</span>
+        <span className="ok">{n('ok')} ok</span>
+      </div>
     </div>
   )
 }
