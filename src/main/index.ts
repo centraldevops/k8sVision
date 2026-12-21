@@ -165,7 +165,7 @@ function registerIpc(): void {
   handle('apps:metrics', (_e, app: Parameters<typeof appMetrics>[2]) => {
     // Nomes vão para a URL do proxy: aceita só nomes válidos do Kubernetes.
     const dns = /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/
-    if (!dns.test(app?.namespace) || !dns.test(app?.name) || !Array.isArray(app.pods) || !app.pods.every((p) => dns.test(p))) {
+    if (!dns.test(app?.namespace) || !dns.test(app?.name) || !Array.isArray(app.pods) || !app.pods.every((p) => dns.test(p)) || (app.container && !dns.test(app.container))) {
       throw new Error('Aplicação inválida')
     }
     return appMetrics(kube.kc, kube.currentKey() ?? '', app)

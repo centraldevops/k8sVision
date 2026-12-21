@@ -758,3 +758,4 @@ button.icon-btn { display: inline-flex; align-items: center; justify-content: ce
 .pf-actions { display: flex; gap: 6px; justify-content: flex-end; }
 .pf-on { display: flex; align-items: center; gap: 6px; }
 .dot-on { width: 8px; height: 8px; border-radius: 50%; background: #31c48d; box-shadow: 0 0 6px #31c48d; }
+.jvm-head { display: flex; flex-wrap: wrap; gap: 6px; } .jvm-kpis b.warn { color: #e3a008; } .jvm-kpis b.error { color: #f05252; } .jvm-gc { width: 100%; } .jvm-gc .num { text-align: right; }

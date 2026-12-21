@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { AppInfo, AppMetrics, Series, Tech } from '@shared/api'
+import type { AppInfo, AppMetrics, JvmSample, Series, Tech } from '@shared/api'
 import { errorText, formatBytes, formatCores, kube } from '../util'
 import { Icon } from './icons'
 
@@ -201,7 +201,7 @@ function AppPanel({ a, onClose }: { a: AppInfo; onClose: () => void }) {
     let alive = true
     const load = () =>
       Promise.resolve()
-        .then(() => kube().appMetrics({ namespace: a.namespace, name: a.name, kind: a.kind, tech: a.tech, pods: a.pods }))
+        .then(() => kube().appMetrics({ namespace: a.namespace, name: a.name, kind: a.kind, tech: a.tech, pods: a.pods, container: a.container }))
         .then((r) => {
           if (!alive) return
           if (r.jvmLive) {
@@ -297,7 +297,13 @@ function AppPanel({ a, onClose }: { a: AppInfo; onClose: () => void }) {
                 />
               </>
             )}
-            {isJava && heapUsed && heapUsed.length > 0 && (
+            {isJava && m.jvm && <JvmView samples={m.jvm} limit={a.memory.limit} />}
+            {isJava && m.jvmError && (
+              <div className="hint warn-hint">
+                Não foi possível ler a JVM dentro do pod: {m.jvmError}.
+              </div>
+            )}
+            {isJava && !m.jvm && heapUsed && heapUsed.length > 0 && (
               <>
                 <div className="jvm-kpis">
                   <div>
@@ -442,5 +448,107 @@ function Chart({
         </div>
       )}
     </div>
+  )
+}
+
+const dur = (s: number) => (s >= 86400 ? `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h` : s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}min` : `${Math.floor(s / 60)}min`)
+
+/** Painel da JVM a partir das amostras lidas no pod (os contadores do jstat). */
+function JvmView({ samples, limit }: { samples: JvmSample[]; limit: number }) {
+  const last = samples.at(-1)!
+  const ser = (f: (s: JvmSample) => number | undefined): Series =>
+    samples.filter((s) => f(s) != null).map((s) => [s.t, f(s)!] as [number, number])
+  const gcTotal = (s: JvmSample) => s.collectors.reduce((a, c) => a + c.time, 0)
+  const gcCount = (s: JvmSample) => s.collectors.reduce((a, c) => a + c.count, 0)
+  // Taxas entre leituras seguidas (ignora quando a JVM reiniciou ou trocou de pod).
+  const rate = (f: (s: JvmSample) => number, scale: number): Series =>
+    samples.slice(1).flatMap((s, i) => {
+      const p = samples[i]
+      const dt = (s.t - p.t) / 1000
+      const dv = f(s) - f(p)
+      return s.pod === p.pod && dt > 0 && dv >= 0 ? [[s.t, (dv / dt) * scale] as [number, number]] : []
+    })
+  const gcPct = rate(gcTotal, 100)
+  const gcPerMin = rate(gcCount, 60)
+  const heapPct = last.heapMax ? (last.heapUsed / last.heapMax) * 100 : 0
+  const totalGcPct = last.uptime ? (gcTotal(last) / last.uptime) * 100 : 0
+  return (
+    <>
+      <div className="jvm-head muted small">
+        <span>{last.vm ?? 'JVM'}{last.javaVersion ? ` · Java ${last.javaVersion}` : ''}</span>
+        {last.gcPolicy && <span>· GC {last.gcPolicy}</span>}
+        <span>· no ar há {dur(last.uptime)}</span>
+        <span>· pod {last.pod}</span>
+      </div>
+      <div className="jvm-kpis">
+        <div>
+          <span className="muted small">Heap usado</span>
+          <b className={heapPct >= 90 ? 'error' : heapPct >= 75 ? 'warn' : ''}>{formatBytes(last.heapUsed)}</b>
+          <span className="muted small">de {formatBytes(last.heapMax)} ({Math.round(heapPct)}%) · alocado {formatBytes(last.heapCommitted)}</span>
+        </div>
+        <div>
+          <span className="muted small">Metaspace</span>
+          <b>{formatBytes(last.metaspace)}</b>
+          <span className="muted small">classes carregadas</span>
+        </div>
+        <div>
+          <span className="muted small">Threads</span>
+          <b>{last.threads ?? '—'}</b>
+        </div>
+        <div>
+          <span className="muted small">Tempo em GC</span>
+          <b className={totalGcPct >= 10 ? 'error' : totalGcPct >= 3 ? 'warn' : ''}>{totalGcPct.toFixed(2)}%</b>
+          <span className="muted small">desde que subiu</span>
+        </div>
+      </div>
+      <table className="compact jvm-gc">
+        <thead>
+          <tr>
+            <th>Coletor</th>
+            <th className="num">Coletas</th>
+            <th className="num">Tempo total</th>
+            <th className="num">Média</th>
+          </tr>
+        </thead>
+        <tbody>
+          {last.collectors.filter((c) => c.count > 0 || c.time > 0).map((c) => (
+            <tr key={c.name}>
+              <td>{c.name}</td>
+              <td className="num">{c.count}</td>
+              <td className="num">{c.time.toFixed(2)} s</td>
+              <td className="num">{c.count ? `${((c.time / c.count) * 1000).toFixed(1)} ms` : '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {limit > 0 && last.heapMax > limit * 0.8 && (
+        <div className="hint warn-hint">
+          O heap máximo ({formatBytes(last.heapMax)}) está perto do limit do contêiner ({formatBytes(limit)}). Some metaspace e threads e o pod pode levar OOMKilled.
+        </div>
+      )}
+      {samples.length < 2 && <div className="muted small">Primeira leitura feita. O app lê a JVM a cada 20 s enquanto este painel está aberto e guarda a última hora.</div>}
+      <Chart
+        title="Heap da JVM"
+        series={[
+          { name: 'Usado', data: ser((s) => s.heapUsed), color: '#f0883e' },
+          { name: 'Alocado', data: ser((s) => s.heapCommitted), color: '#60a5fa' }
+        ]}
+        fmt={formatBytes}
+        limit={last.heapMax || undefined}
+        limitLabel="máximo (-Xmx)"
+      />
+      <Chart
+        title="Gerações do heap"
+        series={[
+          { name: 'Jovem', data: ser((s) => s.young), color: '#2dd4bf' },
+          { name: 'Antiga', data: ser((s) => s.old), color: '#a78bfa' }
+        ]}
+        fmt={formatBytes}
+      />
+      <Chart title="Tempo em GC (% do tempo)" series={[{ name: 'GC', data: gcPct, color: '#f05252' }]} fmt={(n) => `${(n ?? 0).toFixed(2)}%`} />
+      <Chart title="Coletas por minuto" series={[{ name: 'Coletas', data: gcPerMin, color: '#e3a008' }]} fmt={(n) => (n ?? 0).toFixed(1)} />
+      <Chart title="Threads vivas" series={[{ name: 'Threads', data: ser((s) => s.threads), color: '#31c48d' }]} fmt={(n) => String(Math.round(n ?? 0))} />
+      <Chart title="Metaspace" series={[{ name: 'Metaspace', data: ser((s) => s.metaspace), color: '#c084fc' }]} fmt={formatBytes} />
+    </>
   )
 }

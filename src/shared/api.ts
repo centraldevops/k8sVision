@@ -84,6 +84,8 @@ export interface AppInfo {
   /** Por que a tecnologia foi detectada (ex.: "imagem eclipse-temurin", "variável JAVA_OPTS"). */
   evidence: string[]
   image: string
+  /** Contêiner principal (onde a aplicação roda). */
+  container: string
   pods: string[]
   replicas: { ready: number; total: number }
   cpu: { usage?: number; request: number; limit: number }
@@ -92,6 +94,25 @@ export interface AppInfo {
   oomKilled: boolean
   /** Configuração da JVM lida dos argumentos e de JAVA_OPTS (só os números, nunca o texto). */
   jvm?: { xmx?: number; xms?: number; maxRamPct?: number }
+}
+
+/** Uma leitura dos contadores da JVM no pod (os mesmos que o jstat mostra). */
+export interface JvmSample {
+  t: number
+  pod: string
+  heapUsed: number
+  heapCommitted: number
+  heapMax: number
+  young?: number
+  old?: number
+  metaspace?: number
+  threads?: number
+  /** Coletores de lixo: quantas coletas e o tempo total em segundos desde que a JVM subiu. */
+  collectors: { name: string; count: number; time: number }[]
+  uptime: number
+  javaVersion?: string
+  vm?: string
+  gcPolicy?: string
 }
 
 export type Series = [number, number][]
@@ -108,6 +129,10 @@ export interface AppMetrics {
   threads?: Series
   /** As séries da JVM são leituras pontuais do pod (a tela acumula); gc é o contador total em segundos. */
   jvmLive?: boolean
+  /** Amostras da JVM lidas no pod (hsperfdata, a fonte do jstat), da última hora. */
+  jvm?: JvmSample[]
+  /** Por que a leitura da JVM no pod não funcionou. */
+  jvmError?: string
   note?: string
 }
 
@@ -329,7 +354,7 @@ export interface KubeApi {
   /** Aplicações por namespace, com a tecnologia detectada. */
   applications(): Promise<AppInfo[]>
   /** Métricas da última hora de uma aplicação (Prometheus do cluster ou o próprio pod). */
-  appMetrics(app: { namespace: string; name: string; kind: string; tech: Tech; pods: string[] }): Promise<AppMetrics>
+  appMetrics(app: { namespace: string; name: string; kind: string; tech: Tech; pods: string[]; container: string }): Promise<AppMetrics>
   podMetrics(namespace?: string): Promise<PodMetric[]>
   // Logs (stream)
   startLogs(opts: { id?: string; namespace: string; pod: string; container: string; tailLines?: number; previous?: boolean; timestamps?: boolean }): Promise<string>

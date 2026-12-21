@@ -1,8 +1,9 @@
 import * as https from 'node:https'
 import * as http from 'node:http'
 import * as k8s from '@kubernetes/client-node'
-import type { AppInfo, AppMetrics, Series, Tech } from '@shared/api'
+import type { AppInfo, AppMetrics, JvmSample, Series, Tech } from '@shared/api'
 import { parseCpu, parseMemory } from './kube'
+import { sampleJvm } from './jvmstat'
 
 // ---------------------------------------------------------------------------
 // Detecção da tecnologia
@@ -151,6 +152,7 @@ export async function listApplications(kc: k8s.KubeConfig): Promise<AppInfo[]> {
         tech: d.tech,
         evidence: d.evidence,
         image: main?.image ?? '',
+        container: main?.name ?? '',
         pods: [],
         replicas: { ready: 0, total: 0 },
         cpu: { request: 0, limit: 0 },
@@ -306,6 +308,42 @@ function sumMetric(text: string, names: string[], match?: RegExp): number | unde
 export async function appMetrics(
   kc: k8s.KubeConfig,
   key: string,
+  app: { namespace: string; name: string; kind: string; tech: Tech; pods: string[]; container: string }
+): Promise<AppMetrics> {
+  // Java: primeiro os contadores da própria JVM no pod (a fonte do jstat), sem Prometheus.
+  if (app.tech === 'java' && app.container) {
+    let jvm: JvmSample[] | undefined
+    let jvmError: string | undefined
+    try {
+      jvm = await sampleJvm(kc, `${key}/${app.namespace}/${app.kind}/${app.name}`, app.namespace, app.pods, app.container)
+    } catch (e) {
+      jvmError = String((e as Error)?.message ?? e)
+    }
+    const base = await usageMetrics(kc, key, app)
+    if (jvm) return { ...base, jvm, detail: `JVM: contadores do jstat lidos no pod ${jvm.at(-1)!.pod}${base.cpu || base.memory ? ` · CPU e memória: ${base.detail}` : ''}` }
+    const rest = await promAndPod(kc, key, app)
+    return { ...rest, jvmError }
+  }
+  return promAndPod(kc, key, app)
+}
+
+/** Só CPU e memória da última hora pelo Prometheus, quando existir. */
+async function usageMetrics(kc: k8s.KubeConfig, key: string, app: { namespace: string; name: string; kind: string }): Promise<AppMetrics> {
+  const prom = await findPrometheus(kc, key)
+  if (!prom) return { source: 'none', detail: 'sem Prometheus' }
+  const end = Math.floor(Date.now() / 1000)
+  const sel = `namespace="${esc(app.namespace)}",pod=~"${podRegex(app.kind, app.name)}"`
+  const q = (s: string) => promRange(kc, prom, s, end - 3600, end).catch(() => undefined)
+  const [cpu, memory] = await Promise.all([
+    q(`sum(max by (pod, container) (rate(container_cpu_usage_seconds_total{${sel},container!="",container!="POD"}[3m])))`),
+    q(`sum(max by (pod, container) (container_memory_working_set_bytes{${sel},container!="",container!="POD"}))`)
+  ])
+  return { source: 'prometheus', detail: `Prometheus ${prom.label}`, cpu, memory }
+}
+
+async function promAndPod(
+  kc: k8s.KubeConfig,
+  key: string,
   app: { namespace: string; name: string; kind: string; tech: Tech; pods: string[] }
 ): Promise<AppMetrics> {
   const end = Math.floor(Date.now() / 1000)
@@ -316,8 +354,8 @@ export async function appMetrics(
     const q = (s: string) => promRange(kc, prom, s, start, end).catch(() => undefined)
     const jvm = app.tech === 'java'
     const [cpu, memory, heapUsed, heapMax, nonHeap, gc, threads] = await Promise.all([
-      q(`sum(rate(container_cpu_usage_seconds_total{${sel},container!="",container!="POD"}[3m]))`),
-      q(`sum(container_memory_working_set_bytes{${sel},container!="",container!="POD"})`),
+      q(`sum(max by (pod, container) (rate(container_cpu_usage_seconds_total{${sel},container!="",container!="POD"}[3m])))`),
+      q(`sum(max by (pod, container) (container_memory_working_set_bytes{${sel},container!="",container!="POD"}))`),
       jvm ? q(`sum(jvm_memory_used_bytes{${sel},area="heap"}) or sum(jvm_memory_bytes_used{${sel},area="heap"})`) : undefined,
       jvm ? q(`sum(jvm_memory_max_bytes{${sel},area="heap"} > 0) or sum(jvm_memory_bytes_max{${sel},area="heap"} > 0)`) : undefined,
       jvm ? q(`sum(jvm_memory_used_bytes{${sel},area="nonheap"}) or sum(jvm_memory_bytes_used{${sel},area="nonheap"})`) : undefined,
