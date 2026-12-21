@@ -2,6 +2,10 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.3.2 — 21/12/2026
+
+- Versão do app no título da janela (ex.: K8sVision v0.3.2).
+
 ## 0.3.1 — 21/12/2026
 
 - O app começa vazio: o kubeconfig do computador (~/.kube/config ou KUBECONFIG) só é lido se você ligar a opção em Preferências > Clusters.

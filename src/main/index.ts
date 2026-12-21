@@ -44,7 +44,7 @@ function createWindow(): void {
     height: 900,
     minWidth: 960,
     minHeight: 600,
-    title: 'K8sVision',
+    title: `K8sVision v${app.getVersion()}`,
     backgroundColor: '#0f1419',
     autoHideMenuBar: true,
     webPreferences: {
@@ -54,6 +54,8 @@ function createWindow(): void {
       sandbox: true
     }
   }))
+  // Mantém a versão no título: a página não sobrescreve com o <title> dela.
+  win.on('page-title-updated', (e) => e.preventDefault())
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = undefined
   })
