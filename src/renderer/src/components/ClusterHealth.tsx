@@ -87,8 +87,32 @@ function analyze(cap: ClusterCapacity) {
     f.push({ level: 'info', title: 'Superdimensionado', detail: `Só ${fmtPct(reqMax)} reservado e ${fmtPct(Math.max(r.cpuUse, r.memUse))} em uso: há nós ociosos que poderiam ser liberados.` })
   if (cap.metricsAvailable && r.cpuReq - r.cpuUse >= 30)
     f.push({ level: 'info', title: 'Requests de CPU inflados', detail: `Os pods reservam ${fmtPct(r.cpuReq)} da CPU mas usam ${fmtPct(r.cpuUse)}. Ajustar requests libera ${formatCores(cpu.req - cpu.use)} núcleos.` })
-  if (cap.metricsAvailable && r.memUse - r.memReq >= 10)
-    f.push({ level: 'warn', title: 'Memória usada acima do reservado', detail: `Os pods usam ${fmtPct(r.memUse)} da memória mas reservam só ${fmtPct(r.memReq)}. O agendador acha que há espaço e pode lotar um nó: risco de OOMKill e despejo. Suba os requests de memória para perto do uso real.` })
+  // Memória: nós cujos pods usam mais do que reservam, e pods perto do limit (risco de OOMKill).
+  const GiB = 1024 ** 3
+  const overNodes = pool
+    .filter((n) => n.memory.usage != null && n.memory.usage - n.memory.requests > Math.max(0.5 * GiB, n.memory.requests * 0.1))
+    .map((n) => ({ n, over: (n.memory.usage ?? 0) - n.memory.requests }))
+    .sort((x, y) => y.over - x.over)
+  const overPods = (cap.podMemory ?? []).filter((m) => m.usage - m.request > 256 * 1024 ** 2).sort((x, y) => y.usage - y.request - (x.usage - x.request))
+  if (overNodes.length)
+    f.push({
+      level: 'warn',
+      title: `Memória acima do reservado em ${overNodes.length} nó(s)`,
+      detail:
+        overNodes.map((o) => `${short(o.n.name)}: usa ${formatBytes(o.n.memory.usage)}, reserva ${formatBytes(o.n.memory.requests)} (+${formatBytes(o.over)})`).join(' · ') +
+        (overPods.length ? `. Pods que mais passam do request: ${overPods.slice(0, 3).map((m) => `${m.namespace}/${m.name} em ${short(m.node)} (+${formatBytes(m.usage - m.request)})`).join(', ')}` : '') +
+        '. O agendador acha que há espaço e pode lotar o nó: suba os requests de memória para perto do uso real.'
+    })
+  const nearLimit = (cap.podMemory ?? []).filter((m) => m.limit > 0 && m.usage >= m.limit * 0.85).sort((x, y) => y.usage / y.limit - x.usage / x.limit)
+  if (nearLimit.length)
+    f.push({
+      level: nearLimit.some((m) => m.usage >= m.limit * 0.95) ? 'error' : 'warn',
+      title: `${nearLimit.length} pod(s) com memória perto do limit`,
+      detail: nearLimit
+        .slice(0, 4)
+        .map((m) => `${m.namespace}/${m.name} em ${short(m.node)}: ${formatBytes(m.usage)} de ${formatBytes(m.limit)} (${fmtPct(pct(m.usage, m.limit))})`)
+        .join(' · ') + '. Ao atingir o limit o container é encerrado (OOMKill): aumente o limit ou investigue vazamento.'
+    })
   if (cap.metricsAvailable && r.memReq - r.memUse >= 30)
     f.push({ level: 'info', title: 'Requests de memória inflados', detail: `Reservado ${fmtPct(r.memReq)}, em uso ${fmtPct(r.memUse)}: ${formatBytes(mem.req - mem.use)} parados.` })
   if (r.memLim >= 150)
@@ -118,11 +142,11 @@ function analyze(cap: ClusterCapacity) {
   // Verificações objetivas, agrupadas por categoria (usadas pelas formas de validação).
   const rank: Record<Level, number> = { ok: 0, info: 1, warn: 2, error: 3 }
   const has = (re: RegExp) => f.filter((x) => re.test(x.title)).sort((p, q) => rank[q.level] - rank[p.level])[0]
-  const chk = (cat: string, label: string, hit: Finding | undefined, okText: string): Check => ({
+  const chk = (cat: string, label: string, hit: Finding | undefined, okText: string, hitText?: string): Check => ({
     cat,
     label,
     level: hit ? hit.level : 'ok',
-    text: hit ? hit.title : okText
+    text: hit ? (hitText ?? hit.title) : okText
   })
   const checks: Check[] = [
     chk('Nós', 'Todos os nós prontos', has(/fora do ar/), `${cap.nodes.filter((n) => n.ready).length}/${cap.nodes.length} prontos`),
@@ -131,7 +155,9 @@ function analyze(cap: ClusterCapacity) {
     chk('Capacidade', 'Uso real dentro do limite', has(/Uso real alto/), cap.metricsAvailable ? `CPU ${fmtPct(r.cpuUse)} · RAM ${fmtPct(r.memUse)}` : 'sem métricas'),
     chk('Capacidade', 'Limite de pods', has(/limite de pods/), `${fmtPct(r.podsPct)} usado`),
     chk('Agendamento', 'Pods agendados', has(/pendente/), 'nenhum pendente'),
-    chk('Eficiência', 'Reservas coerentes com o uso', has(/acima do reservado|inflados|Overcommit/), 'reservas próximas do uso'),
+    chk('Memória', 'Uso dentro do reservado', has(/Memória acima do reservado/), cap.metricsAvailable ? 'nenhum nó acima' : 'sem métricas', `acima do reservado: ${overNodes.map((o) => `${short(o.n.name)} +${formatBytes(o.over)}`).join(', ')}`),
+    chk('Memória', 'Longe do limit', has(/perto do limit|Overcommit/), cap.metricsAvailable ? 'nenhum pod acima de 85%' : 'sem métricas', nearLimit.length ? `perto do limit: ${nearLimit.slice(0, 3).map((m) => `${m.name} (${short(m.node)}, ${fmtPct(pct(m.usage, m.limit))})`).join(', ')}` : undefined),
+    chk('Eficiência', 'Reservas sem desperdício', has(/inflados/), 'reservas próximas do uso'),
     chk('Resiliência', 'Aguenta perder 1 nó', has(/N\+1/), 'sim'),
     chk('Resiliência', 'Nós equilibrados', has(/desequilibrados/), 'carga distribuída')
   ]

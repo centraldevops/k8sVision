@@ -68,6 +68,8 @@ export interface NodeCapacity {
 export interface ClusterCapacity {
   nodes: NodeCapacity[]
   pending: { name: string; namespace: string; reason: string }[]
+  /** Uso de memória por pod comparado ao request e ao limit (só com metrics-server). */
+  podMemory: { namespace: string; name: string; node: string; usage: number; request: number; limit: number }[]
   metricsAvailable: boolean
 }
 

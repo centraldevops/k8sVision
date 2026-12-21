@@ -580,7 +580,30 @@ export class KubeManager {
         const waiting = p.status?.containerStatuses?.find((c) => c.state?.waiting)?.state?.waiting?.reason
         return { name: p.metadata?.name ?? '', namespace: p.metadata?.namespace ?? '', reason: sched?.message || sched?.reason || waiting || 'Aguardando' }
       })
-    return { nodes: result, pending, metricsAvailable }
+    const podMemory: ClusterCapacity['podMemory'] = []
+    if (metricsAvailable) {
+      try {
+        const pm = await new k8s.Metrics(this.kc).getPodMetrics()
+        const byKey = new Map(active.map((p) => [`${p.metadata?.namespace}/${p.metadata?.name}`, p]))
+        for (const m of pm.items) {
+          const p = byKey.get(`${m.metadata.namespace}/${m.metadata.name}`)
+          if (!p?.spec?.nodeName) continue
+          podMemory.push({
+            namespace: m.metadata.namespace ?? '',
+            name: m.metadata.name,
+            node: p.spec.nodeName,
+            usage: m.containers.reduce((a, c) => a + parseMemory(c.usage.memory), 0),
+            request: podRes(p, 'requests', 'memory'),
+            limit: (p.spec.containers ?? []).every((c) => (c.resources?.limits as Record<string, string> | undefined)?.memory)
+              ? podRes(p, 'limits', 'memory')
+              : 0
+          })
+        }
+      } catch {
+        /* sem métricas de pods */
+      }
+    }
+    return { nodes: result, pending, podMemory, metricsAvailable }
   }
 
   async overview(): Promise<ClusterOverview> {
