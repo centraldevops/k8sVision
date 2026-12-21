@@ -101,6 +101,7 @@ function analyze(cap: ClusterCapacity) {
 
   const weight: Record<Level, number> = { error: 25, warn: 10, info: 3, ok: 0 }
   const score = Math.max(0, 100 - f.reduce((a, x) => a + weight[x.level], 0))
+  const lost = f.filter((x) => weight[x.level] > 0).map((x) => ({ title: x.title.replace(/:.*$/, '').replace(/ \(.*\)$/, ''), level: x.level, points: weight[x.level] }))
   const verdict: { level: Level; label: string } = f.some((x) => x.level === 'error')
     ? { level: 'error', label: f.find((x) => x.title === 'Sub-dimensionado') ? 'Sub-dimensionado' : 'Precisa de atenção' }
     : f.some((x) => x.level === 'warn')
@@ -109,7 +110,7 @@ function analyze(cap: ClusterCapacity) {
         ? { level: 'info', label: 'Superdimensionado' }
         : { level: 'ok', label: 'Saudável' }
   if (!f.length) f.push({ level: 'ok', title: 'Nenhum problema encontrado', detail: 'Capacidade, pressão dos nós e agendamento estão dentro do esperado.' })
-  return { workers: pool, cpu, mem, pods, r, headroom, n1, findings: f, score, verdict }
+  return { workers: pool, cpu, mem, pods, r, headroom, n1, findings: f, score, lost, verdict }
 }
 
 /** Painel de saúde e capacidade exibido abaixo da tabela de Nós. */
@@ -147,10 +148,33 @@ export function ClusterHealth({ refreshKey }: { refreshKey: number }) {
       <div className="health-grid">
         <div className={`verdict ${a.verdict.level}`}>
           <ScoreRing score={a.score} level={a.verdict.level} />
-          <div>
-            <div className="verdict-label">{a.verdict.label}</div>
-            <div className="muted small">
-              Cabem mais <b>~{a.headroom}</b> pods do tamanho médio atual · N+1 {a.n1 ? <b className="ok">ok</b> : <b className="warn">não</b>}
+          <div className="verdict-body">
+            <div className="verdict-kicker">Nota de saúde do cluster</div>
+            <div className="verdict-label">
+              {a.score}/100 · {a.verdict.label}
+            </div>
+            <div className="verdict-why" title="A nota começa em 100 e perde 25 pontos por problema grave, 10 por ponto de atenção e 3 por aviso. Os itens estão listados no diagnóstico.">
+              {a.lost.length ? (
+                <>
+                  Perdeu pontos por:{' '}
+                  {a.lost.map((l, i) => (
+                    <span key={i} className={`chip ${l.level}`}>
+                      {l.title} <b>−{l.points}</b>
+                    </span>
+                  ))}
+                </>
+              ) : (
+                'Nenhum problema encontrado.'
+              )}
+            </div>
+            <div className="verdict-facts">
+              <span title="Quantos pods com o consumo médio atual (CPU e memória reservadas) ainda cabem nos nós de trabalho.">
+                <Icon name="workloads" size={13} /> Espaço para <b>+{a.headroom}</b> pods
+              </span>
+              <span title="Se o maior nó cair, os pods dele cabem nos outros nós? (redundância N+1)">
+                <Icon name="nodes" size={13} /> Aguenta perder 1 nó:{' '}
+                {a.n1 ? <b className="ok">sim</b> : <b className="warn">não</b>}
+              </span>
             </div>
           </div>
         </div>
@@ -183,8 +207,11 @@ function ScoreRing({ score, level }: { score: number; level: Level }) {
     <svg width="68" height="68" viewBox="0 0 68 68" className={`score ${level}`} aria-label={`Pontuação ${score} de 100`}>
       <circle cx="34" cy="34" r={r} className="score-track" />
       <circle cx="34" cy="34" r={r} className="score-arc" strokeDasharray={`${(score / 100) * c} ${c}`} transform="rotate(-90 34 34)" />
-      <text x="34" y="39" textAnchor="middle" className="score-text">
+      <text x="34" y="36" textAnchor="middle" className="score-text">
         {score}
+      </text>
+      <text x="34" y="49" textAnchor="middle" className="score-of">
+        de 100
       </text>
     </svg>
   )

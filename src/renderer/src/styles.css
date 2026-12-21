@@ -506,3 +506,21 @@ table.clickable tbody tr:hover { background: var(--bg-3); }
 .bub-card div { display: flex; align-items: center; gap: 5px; }
 .bub .pin line { stroke: var(--muted); stroke-width: 1; opacity: .7; } .bub .pin circle { fill: var(--text); }
 .bub .bubble .tag { font-size: 9.5px; }
+
+/* Cartão da nota de saúde */
+.health-grid { grid-template-columns: minmax(340px, 1.6fr) repeat(3, minmax(170px, 1fr)); }
+.verdict { align-items: flex-start; padding: 12px 14px; }
+.verdict-kicker { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+.verdict-label { font-size: 15px; margin: 1px 0 5px; }
+.verdict-why { font-size: 11.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 6px; }
+.verdict-why .chip { border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; font-size: 11px; color: var(--text); }
+.verdict-why .chip.error { border-color: #f05252; } .verdict-why .chip.warn { border-color: #e3a008; } .verdict-why .chip.info { border-color: #8ab4f8; }
+.verdict-why .chip b { margin-left: 2px; }
+.verdict-why .chip.error b { color: #f05252; } .verdict-why .chip.warn b { color: #e3a008; } .verdict-why .chip.info b { color: #8ab4f8; }
+.verdict-facts { display: flex; gap: 14px; font-size: 12px; flex-wrap: wrap; }
+.verdict-facts span { display: inline-flex; align-items: center; gap: 4px; }
+.score-text { font-size: 19px; }
+.score-of { fill: var(--muted); font-size: 9px; }
+.health .verdict { color: var(--text); }
+.verdict > svg { flex-shrink: 0; }
+.verdict.ok .verdict-label { color: #31c48d; } .verdict.warn .verdict-label { color: #e3a008; } .verdict.error .verdict-label { color: #f05252; }
