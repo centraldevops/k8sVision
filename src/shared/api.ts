@@ -73,6 +73,65 @@ export interface ClusterCapacity {
   metricsAvailable: boolean
 }
 
+export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN'
+export interface SevCount { critical: number; high: number; medium: number; low: number; unknown: number }
+
+/** Uma vulnerabilidade encontrada pelo Trivy numa imagem. */
+export interface Vuln {
+  id: string
+  pkg: string
+  installed: string
+  fixed?: string
+  severity: Severity
+  title?: string
+  link?: string
+  score?: number
+}
+
+/** Relatório de vulnerabilidades de um contêiner (VulnerabilityReport). */
+export interface ImageScan {
+  image: string
+  namespace: string
+  owner: string
+  container: string
+  os?: string
+  summary: SevCount
+  updated?: string
+  vulns: Vuln[]
+}
+
+/** Item de verificação de configuração ou RBAC que falhou. */
+export interface AuditCheck {
+  id: string
+  title: string
+  severity: Severity
+  category?: string
+  description?: string
+  remediation?: string
+  messages?: string[]
+}
+
+/** Relatório de configuração (ConfigAuditReport) ou de RBAC (Rbac/ClusterRbacAssessmentReport). */
+export interface AuditReport {
+  kind: string
+  name: string
+  namespace?: string
+  summary: SevCount
+  updated?: string
+  checks: AuditCheck[]
+}
+
+export interface SecurityData {
+  /** O Trivy Operator está instalado (as CRDs existem). */
+  installed: boolean
+  images: ImageScan[]
+  configs: AuditReport[]
+  roles: AuditReport[]
+  /** Segredos expostos em imagens: só título e local, nunca o valor encontrado. */
+  secrets: { image: string; namespace: string; owner: string; title: string; severity: Severity; target: string }[]
+  errors: string[]
+}
+
 /** Amostra do histórico coletado pelo app (a cada 30 s, última hora). */
 export interface HistorySample {
   t: number
@@ -223,6 +282,8 @@ export interface KubeApi {
   /** Histórico da última hora (amostrado pelo app). */
   history(): Promise<HistorySample[]>
   workloads(): Promise<WorkloadSummary>
+  /** Relatórios do Trivy Operator (Central de segurança). */
+  security(): Promise<SecurityData>
   podMetrics(namespace?: string): Promise<PodMetric[]>
   // Logs (stream)
   startLogs(opts: { id?: string; namespace: string; pod: string; container: string; tailLines?: number; previous?: boolean; timestamps?: boolean }): Promise<string>

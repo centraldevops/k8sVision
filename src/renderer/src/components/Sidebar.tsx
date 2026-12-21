@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ContextInfo, KubeconfigSourceInfo } from '@shared/api'
 import { GROUPS, type ResourceKind } from '@shared/resources'
 import { Icon, Logo, groupIcon, type IconName } from './icons'
+import { SECURITY_TABS, type SecurityTab } from './Security'
 
 /** Duas letras para o avatar do cluster: "rancher-desktop" → "RD", "dev" → "DE". */
 function initials(name: string): string {
@@ -33,6 +34,7 @@ export type View =
   | { type: 'helm-releases' }
   | { type: 'helm-charts' }
   | { type: 'settings' }
+  | { type: 'security'; tab: SecurityTab }
 
 interface Props {
   contexts: ContextInfo[]
@@ -106,11 +108,21 @@ export function Sidebar(props: Props) {
   }, [current, contexts.length])
   // Grupos começam recolhidos; o grupo da tela aberta fica expandido.
   const activeGroup =
-    view.type === 'resource' ? view.kind.group : view.type.startsWith('helm') ? 'Helm' : view.type === 'portforwards' ? 'Rede' : undefined
+    view.type === 'resource'
+      ? view.kind.group
+      : view.type.startsWith('helm')
+        ? 'Helm'
+        : view.type === 'portforwards'
+          ? 'Rede'
+          : view.type === 'security'
+            ? 'Segurança'
+            : undefined
   const isCollapsed = (g: string) =>
     toggled[g] ?? !(g === activeGroup || (g === 'Recursos personalizados' && !!activeGroup?.startsWith('CRD · ')))
   const active = (v: View) =>
-    v.type === view.type && (v.type !== 'resource' || (view.type === 'resource' && view.kind.id === v.kind.id))
+    v.type === view.type &&
+    (v.type !== 'resource' || (view.type === 'resource' && view.kind.id === v.kind.id)) &&
+    (v.type !== 'security' || (view.type === 'security' && view.tab === v.tab))
 
   const topItem = (v: View, icon: IconName, label: string, key?: string) => (
     <button key={key} className={`nav-item top ${active(v) ? 'active' : ''}`} onClick={() => onView(v)}>
@@ -287,6 +299,11 @@ export function Sidebar(props: Props) {
           subItem('helm-charts', { type: 'helm-charts' }, 'Charts')
         ])}
         {['Controle de acesso', 'Recursos personalizados'].map(resourceGroup)}
+        {group(
+          'Segurança',
+          'shield',
+          SECURITY_TABS.map((t) => subItem(`sec-${t.id}`, { type: 'security', tab: t.id }, t.label))
+        )}
       </nav>
       <div className="sidebar-foot">{topItem({ type: 'settings' }, 'settings', 'Preferências')}</div>
     </aside>

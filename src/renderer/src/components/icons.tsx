@@ -29,6 +29,7 @@ export type IconName =
   | 'cpu'
   | 'trash'
   | 'memory'
+  | 'shield'
 
 const PATHS: Record<IconName, ReactNode> = {
   // Chip com pinos nos quatro lados.
@@ -47,6 +48,12 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   // Lixeira com tampa e frisos.
+  shield: (
+    <>
+      <path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.4-7.5 9.5-4.3-1.1-7.5-4.9-7.5-9.5V6z" />
+      <path d="M8.8 12.2l2.2 2.2 4.4-4.6" />
+    </>
+  ),
   trash: (
     <>
       <path d="M4 7h16M9.5 7V4.5h5V7" />

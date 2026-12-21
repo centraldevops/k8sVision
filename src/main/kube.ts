@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import * as k8s from '@kubernetes/client-node'
 import { dump, load, loadAll } from 'js-yaml'
-import type { WorkloadSummary, ClusterCapacity, ClusterOverview, ContextInfo, NodeCapacity, KubeconfigPreview, KubeconfigSourceInfo, PodMetric, ResourceRef, SourceKind } from '@shared/api'
+import type { SecurityData, AuditReport, SevCount, Severity, WorkloadSummary, ClusterCapacity, ClusterOverview, ContextInfo, NodeCapacity, KubeconfigPreview, KubeconfigSourceInfo, PodMetric, ResourceRef, SourceKind } from '@shared/api'
 import type { KubeObject } from '@shared/resources'
 import { parseKubeconfig } from './kubeconfig'
 import { importsDir, loadSettings, saveSettings } from './settings'
@@ -378,6 +378,109 @@ export class KubeManager {
         active: (jobs.items as k8s.V1Job[]).filter((j) => (j.status?.active ?? 0) > 0).length
       },
       services: svcs.items.length
+    }
+  }
+
+  /** Lê os relatórios do Trivy Operator (aquasecurity.github.io/v1alpha1), se estiver instalado. */
+  async security(): Promise<SecurityData> {
+    const api = this.kc.makeApiClient(k8s.CustomObjectsApi)
+    const group = 'aquasecurity.github.io'
+    const version = 'v1alpha1'
+    const errors: string[] = []
+    const list = async (plural: string): Promise<any[] | undefined> => {
+      try {
+        const res = (await api.listClusterCustomObject({ group, version, plural })) as { items?: any[] }
+        return res.items ?? []
+      } catch (e: any) {
+        const code = e?.code ?? e?.statusCode ?? e?.response?.statusCode
+        if (code === 404) return undefined
+        errors.push(`${plural}: ${code === 403 ? 'sem permissão para ler' : String(e?.message ?? e).slice(0, 160)}`)
+        return []
+      }
+    }
+    const sev = (s: any): Severity => (['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(s) ? s : 'UNKNOWN')
+    const sum = (s: any): SevCount => ({
+      critical: s?.criticalCount ?? 0,
+      high: s?.highCount ?? 0,
+      medium: s?.mediumCount ?? 0,
+      low: s?.lowCount ?? 0,
+      unknown: s?.unknownCount ?? 0
+    })
+    const owner = (o: any) => {
+      const l = o.metadata?.labels ?? {}
+      return `${l['trivy-operator.resource.kind'] ?? ''}/${l['trivy-operator.resource.name'] ?? o.metadata?.name}`
+    }
+    const audit = (o: any): AuditReport => {
+      const l = o.metadata?.labels ?? {}
+      return {
+        kind: l['trivy-operator.resource.kind'] ?? '',
+        name: l['trivy-operator.resource.name'] ?? o.metadata?.name,
+        namespace: l['trivy-operator.resource.namespace'] ?? o.metadata?.namespace,
+        summary: sum(o.report?.summary),
+        updated: o.report?.updateTimestamp ?? o.metadata?.creationTimestamp,
+        checks: (o.report?.checks ?? [])
+          .filter((c: any) => c.success === false)
+          .map((c: any) => ({
+            id: c.checkID,
+            title: c.title ?? c.checkID,
+            severity: sev(c.severity),
+            category: c.category,
+            description: c.description,
+            remediation: c.remediation,
+            messages: c.messages
+          }))
+      }
+    }
+    const [vr, car, rar, crar, esr] = await Promise.all([
+      list('vulnerabilityreports'),
+      list('configauditreports'),
+      list('rbacassessmentreports'),
+      list('clusterrbacassessmentreports'),
+      list('exposedsecretreports')
+    ])
+    if (vr === undefined && car === undefined && rar === undefined) {
+      return { installed: false, images: [], configs: [], roles: [], secrets: [], errors: [] }
+    }
+    const image = (r: any) => {
+      const a = r?.artifact ?? {}
+      const reg = r?.registry?.server
+      return `${reg && reg !== 'index.docker.io' ? reg + '/' : ''}${a.repository ?? '?'}${a.tag ? ':' + a.tag : a.digest ? '@' + String(a.digest).slice(0, 19) : ''}`
+    }
+    return {
+      installed: true,
+      images: (vr ?? []).map((o) => ({
+        image: image(o.report),
+        namespace: o.metadata?.namespace ?? '',
+        owner: owner(o),
+        container: o.metadata?.labels?.['trivy-operator.container.name'] ?? '',
+        os: o.report?.os ? `${o.report.os.family ?? ''} ${o.report.os.name ?? ''}`.trim() : undefined,
+        summary: sum(o.report?.summary),
+        updated: o.report?.updateTimestamp ?? o.metadata?.creationTimestamp,
+        vulns: (o.report?.vulnerabilities ?? []).map((v: any) => ({
+          id: v.vulnerabilityID,
+          pkg: v.resource,
+          installed: v.installedVersion,
+          fixed: v.fixedVersion || undefined,
+          severity: sev(v.severity),
+          title: v.title,
+          link: v.primaryLink,
+          score: v.score
+        }))
+      })),
+      configs: (car ?? []).map(audit),
+      roles: [...(rar ?? []), ...(crar ?? [])].map(audit),
+      // O campo "match" (o valor encontrado) nunca sai do processo principal.
+      secrets: (esr ?? []).flatMap((o) =>
+        (o.report?.secrets ?? []).map((s: any) => ({
+          image: image(o.report),
+          namespace: o.metadata?.namespace ?? '',
+          owner: owner(o),
+          title: s.title ?? s.ruleID,
+          severity: sev(s.severity),
+          target: s.target ?? ''
+        }))
+      ),
+      errors
     }
   }
 
