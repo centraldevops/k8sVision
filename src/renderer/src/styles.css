@@ -322,3 +322,22 @@ table.clickable tbody tr:hover { background: var(--bg-3); }
 .ai-panel-head .muted { font-size: 12px; }
 .ai-term { flex: 1; min-height: 0; padding: 6px 4px 4px 8px; }
 .ai-term .xterm { height: 100%; }
+/* ---- Abas com ícones e gráficos de recursos ---- */
+.icon-tabs { align-items: center; }
+.icon-tabs button { padding: 8px 10px; display: inline-flex; align-items: center; }
+.icon-tabs button:hover { color: var(--text); }
+.icon-tabs .tab-label { margin-left: 10px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+.rgauges { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; }
+.rg-head { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
+.rg-label { color: var(--muted); }
+.rg-use { font-weight: 600; }
+.rg-track { position: relative; height: 8px; border-radius: 4px; background: var(--bg-2); border: 1px solid var(--line); overflow: visible; }
+.rg-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--accent); }
+.rg-fill.warn { background: #e3a008; }
+.rg-fill.error { background: #f05252; }
+.rg-req { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px dashed #8ab4f8; }
+.rg-nolimit { position: absolute; right: -1px; top: 0; bottom: 0; width: 18px; border-radius: 0 4px 4px 0; background: repeating-linear-gradient(135deg, transparent 0 3px, var(--line) 3px 5px); }
+.rg-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 11px; color: var(--muted); }
+.rg-foot .dot { display: inline-block; width: 8px; height: 8px; margin-right: 4px; vertical-align: -1px; }
+.rg-foot .dot.req { border-left: 2px dashed #8ab4f8; width: 0; height: 9px; }
+.rg-foot .dot.lim { border: 1px solid var(--muted); border-radius: 2px; }

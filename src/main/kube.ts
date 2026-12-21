@@ -585,7 +585,8 @@ export class KubeManager {
         namespace: p.metadata.namespace,
         name: p.metadata.name,
         cpu: p.containers.reduce((acc, c) => acc + parseCpu(c.usage.cpu), 0),
-        memory: p.containers.reduce((acc, c) => acc + parseMemory(c.usage.memory), 0)
+        memory: p.containers.reduce((acc, c) => acc + parseMemory(c.usage.memory), 0),
+        containers: p.containers.map((c) => ({ name: c.name, cpu: parseCpu(c.usage.cpu), memory: parseMemory(c.usage.memory) }))
       }))
     } catch {
       return []

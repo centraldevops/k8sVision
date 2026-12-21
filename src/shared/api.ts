@@ -55,6 +55,8 @@ export interface PodMetric {
   name: string
   cpu: number
   memory: number
+  /** Uso por container (núcleos e bytes). */
+  containers?: { name: string; cpu: number; memory: number }[]
 }
 
 export interface PortForwardInfo {

@@ -20,8 +20,48 @@ export type IconName =
   | 'portforwards'
   | 'settings'
   | 'ai'
+  | 'info'
+  | 'code'
+  | 'bell'
+  | 'logs'
+  | 'terminal'
+  | 'server-terminal'
 
 const PATHS: Record<IconName, ReactNode> = {
+  // Abas do painel de detalhes.
+  info: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v6M12 7.5v.01" />
+    </>
+  ),
+  code: <path d="M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15" />,
+  bell: (
+    <>
+      <path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z" />
+      <path d="M10 20.5a2 2 0 004 0" />
+    </>
+  ),
+  logs: (
+    <>
+      <rect x="4" y="3" width="16" height="18" rx="2" />
+      <path d="M8 8h8M8 12h8M8 16h5" />
+    </>
+  ),
+  terminal: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M7 9l3 3-3 3M12.5 15H17" />
+    </>
+  ),
+  'server-terminal': (
+    <>
+      <rect x="3" y="3" width="18" height="7" rx="1.5" />
+      <path d="M7 6.5h.01M10 6.5h.01" />
+      <rect x="3" y="13" width="18" height="8" rx="1.5" />
+      <path d="M6.5 15.5l2 1.5-2 1.5M10.5 18.5h4" />
+    </>
+  ),
   // Controles deslizantes: preferências.
   settings: (
     <>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { ResourceRef } from '@shared/api'
 import { age, type KubeObject, type ResourceKind } from '@shared/resources'
-import { errorText, kube } from '../util'
+import { errorText, formatBytes, formatCores, kube, parseCpu, parseMemory } from '../util'
+import { Icon, type IconName } from './icons'
 import { useDialog } from './Dialog'
 import { LogsView } from './LogsView'
 import { ShellView } from './ShellView'
@@ -68,12 +69,12 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod }: Pr
     await run(`Escalado para ${v} réplica(s)`, () => kube().scale(ref, Number(v)))
   }
 
-  const tabs: [Tab, string][] = [
-    ['resumo', 'Resumo'],
-    ['yaml', 'YAML'],
-    ['eventos', 'Eventos'],
-    ...(isPod ? ([['logs', 'Logs'], ['shell', 'Shell']] as [Tab, string][]) : []),
-    ...(isNode ? ([['pods', 'Pods'], ['node-shell', 'Shell do nó']] as [Tab, string][]) : [])
+  const tabs: [Tab, string, IconName][] = [
+    ['resumo', 'Resumo', 'info'],
+    ['yaml', 'YAML', 'code'],
+    ['eventos', 'Eventos', 'bell'],
+    ...(isPod ? ([['logs', 'Logs', 'logs'], ['shell', 'Shell', 'terminal']] as [Tab, string, IconName][]) : []),
+    ...(isNode ? ([['pods', 'Pods', 'workloads'], ['node-shell', 'Shell do nó', 'server-terminal']] as [Tab, string, IconName][]) : [])
   ]
 
   return (
@@ -142,12 +143,13 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod }: Pr
           </button>
         </div>
       </header>
-      <div className="tabs">
-        {tabs.map(([id, label]) => (
-          <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
-            {label}
+      <div className="tabs icon-tabs" role="tablist">
+        {tabs.map(([id, label, icon]) => (
+          <button key={id} role="tab" aria-selected={tab === id} aria-label={label} title={label} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
+            <Icon name={icon} size={17} />
           </button>
         ))}
+        <span className="tab-label">{tabs.find(([id]) => id === tab)?.[1]}</span>
       </div>
       <div className="tab-body">
         {tab === 'resumo' && <Summary obj={obj} kind={kind} />}
@@ -234,9 +236,61 @@ function Summary({ obj, kind }: { obj: KubeObject; kind: ResourceKind }) {
   )
 }
 
+/**
+ * Barra de recurso de um container: o preenchimento é o uso atual, a marca tracejada é o request
+ * e o fim da trilha é o limit (sem limit, a escala vai um pouco além do maior valor conhecido).
+ */
+function Gauge({ label, usage, request, limit, format }: { label: string; usage?: number; request?: number; limit?: number; format: (n?: number) => string }) {
+  const max = limit || Math.max(request ?? 0, usage ?? 0) * 1.25 || 1
+  const pct = (v?: number) => (v == null ? undefined : Math.min(100, (v / max) * 100))
+  const u = pct(usage)
+  const ratio = usage != null && limit ? usage / limit : usage != null && request ? usage / request / 1.25 : 0
+  const tone = ratio >= 0.9 ? 'error' : ratio >= 0.7 ? 'warn' : 'ok'
+  return (
+    <div className="rgauge">
+      <div className="rg-head">
+        <span className="rg-label">{label}</span>
+        <span className="rg-use">{usage != null ? format(usage) : 'sem métricas'}</span>
+      </div>
+      <div className="rg-track" title={`Uso: ${format(usage)} · Request: ${format(request)} · Limit: ${limit ? format(limit) : 'sem limite'}`}>
+        {u != null && <div className={`rg-fill ${tone}`} style={{ width: `${u}%` }} />}
+        {request != null && <div className="rg-req" style={{ left: `${pct(request)}%` }} />}
+        {!limit && <div className="rg-nolimit" />}
+      </div>
+      <div className="rg-foot">
+        <span>
+          <i className="dot req" /> request {format(request)}
+        </span>
+        <span>
+          <i className="dot lim" /> limit {limit ? format(limit) : 'sem limite'}
+        </span>
+      </div>
+    </div>
+  )
+}
+
 function PodContainers({ pod }: { pod: KubeObject }) {
   const dialog = useDialog()
   const statuses = new Map<string, any>((pod.status?.containerStatuses ?? []).map((s: any) => [s.name, s]))
+  // Uso atual de cada container (metrics-server), atualizado a cada 10 s.
+  const [usage, setUsage] = useState<Map<string, { cpu: number; memory: number }>>(new Map())
+  useEffect(() => {
+    let alive = true
+    const load = () =>
+      kube()
+        .podMetrics(pod.metadata.namespace)
+        .then((list) => {
+          const m = list.find((x) => x.name === pod.metadata.name)
+          if (alive) setUsage(new Map((m?.containers ?? []).map((c) => [c.name, c])))
+        })
+        .catch(() => undefined)
+    void load()
+    const t = setInterval(load, 10_000)
+    return () => {
+      alive = false
+      clearInterval(t)
+    }
+  }, [pod.metadata.namespace, pod.metadata.name])
 
   const forward = async (port: number) => {
     const local = await dialog.prompt({ title: `Port-forward da porta ${port}`, message: 'Porta local (deixe vazio para escolher automaticamente)', value: String(port), type: 'number', confirmLabel: 'Iniciar' })
@@ -279,9 +333,22 @@ function PodContainers({ pod }: { pod: KubeObject }) {
                 ))}
               </div>
             )}
-            {(c.resources?.requests || c.resources?.limits) && (
-              <div className="small muted">
-                requests: {JSON.stringify(c.resources?.requests ?? {})} · limits: {JSON.stringify(c.resources?.limits ?? {})}
+            {(c.resources?.requests || c.resources?.limits || usage.has(c.name)) && (
+              <div className="rgauges">
+                <Gauge
+                  label="CPU"
+                  usage={usage.get(c.name)?.cpu}
+                  request={parseCpu(c.resources?.requests?.cpu)}
+                  limit={parseCpu(c.resources?.limits?.cpu)}
+                  format={formatCores}
+                />
+                <Gauge
+                  label="Memória"
+                  usage={usage.get(c.name)?.memory}
+                  request={parseMemory(c.resources?.requests?.memory)}
+                  limit={parseMemory(c.resources?.limits?.memory)}
+                  format={formatBytes}
+                />
               </div>
             )}
           </div>
