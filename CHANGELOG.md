@@ -2,6 +2,14 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.4.0 — 21/12/2026
+
+- Nova Visão geral: faixa de status, cartões de saúde, CPU, memória e pods com anéis e minigráficos, matriz de nós (control-plane e workers), uso na última hora (amostrado pelo app a cada 30 s), resumo de workloads e tabela de alertas e eventos com filtro por severidade, busca e ordenação.
+- Segurança: lê os relatórios do Trivy Operator (vulnerabilidades das imagens, configuração, RBAC e segredos expostos, sem mostrar o valor); quando ele não está instalado, mostra como instalar.
+- Aplicações: tecnologia de cada aplicação por namespace (Java, Python, Node.js, Go, .NET e outras), consumo, reinícios e OOMKilled; CPU e memória da última hora pelo Prometheus do cluster, quando existe.
+- Java: heap, gerações, metaspace, GC e threads lidos direto do pod (os mesmos contadores do jstat), sem Prometheus, com alerta quando o heap máximo passa do limit do contêiner.
+- Services: aba de port-forward por porta, com abrir no navegador, copiar endereço e parar.
+
 ## 0.3.2 — 21/12/2026
 
 - Versão do app no título da janela (ex.: K8sVision v0.3.2).
