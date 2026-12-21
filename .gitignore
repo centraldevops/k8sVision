@@ -10,6 +10,8 @@ release/
 
 # Nunca versionar credenciais
 kubeconfig*
+# ...mas o código-fonte que lê kubeconfigs precisa ir para o repositório
+!src/**/kubeconfig.ts
 *.kubeconfig
 .env
 .env.*
