@@ -282,6 +282,78 @@ export class StreamManager {
     return info
   }
 
+  async startServicePortForward(opts: { namespace: string; service: string; port: number; localPort?: number }): Promise<PortForwardInfo> {
+    const kc = this.getKc()
+    const core = kc.makeApiClient(k8s.CoreV1Api)
+    const svc = await core.readNamespacedService({ name: opts.service, namespace: opts.namespace })
+    const sp = svc.spec?.ports?.find((p) => p.port === opts.port)
+    if (!sp) throw new Error(`O Service ${opts.service} não tem a porta ${opts.port}.`)
+    const selector = svc.spec?.selector
+    if (!selector || !Object.keys(selector).length) {
+      throw new Error(`O Service ${opts.service} não tem selector (aponta para endpoints manuais), então não há pod para encaminhar.`)
+    }
+    const labelSelector = Object.entries(selector)
+      .map(([k, v]) => `${k}=${v}`)
+      .join(',')
+    // Escolhe um pod pronto e resolve a targetPort (número ou nome da porta do contêiner).
+    const resolve = async (): Promise<{ pod: string; port: number }> => {
+      const pods = await core.listNamespacedPod({ namespace: opts.namespace, labelSelector })
+      const ready = pods.items.filter(
+        (p) => p.status?.phase === 'Running' && !p.metadata?.deletionTimestamp && p.status?.conditions?.some((c) => c.type === 'Ready' && c.status === 'True')
+      )
+      const pod = ready[0]
+      if (!pod) throw new Error(`Nenhum pod pronto atrás do Service ${opts.service}.`)
+      const tp = sp.targetPort ?? sp.port
+      let port = typeof tp === 'number' ? tp : Number(tp)
+      if (!Number.isFinite(port)) {
+        port = (pod.spec?.containers ?? []).flatMap((c) => c.ports ?? []).find((p) => p.name === tp)?.containerPort ?? NaN
+        if (!Number.isFinite(port)) throw new Error(`A porta "${tp}" não existe nos contêineres do pod ${pod.metadata!.name}.`)
+      }
+      return { pod: pod.metadata!.name!, port }
+    }
+    let target = await resolve()
+    let resolvedAt = Date.now()
+    const pf = new k8s.PortForward(kc)
+    const sockets = new Set<Socket>()
+    const info: PortForwardInfo = {
+      id: randomUUID(),
+      namespace: opts.namespace,
+      pod: target.pod,
+      remotePort: target.port,
+      localPort: 0,
+      service: opts.service,
+      servicePort: opts.port
+    }
+    const server = createServer((socket) => {
+      sockets.add(socket)
+      socket.on('close', () => sockets.delete(socket))
+      void (async () => {
+        try {
+          // Reescolhe o pod a cada 30 s ou quando o anterior falhar (rollout, reinício).
+          if (Date.now() - resolvedAt > 30_000) {
+            target = await resolve()
+            resolvedAt = Date.now()
+            info.pod = target.pod
+            info.remotePort = target.port
+          }
+          await pf.portForward(opts.namespace, target.pod, [target.port], socket, null, socket)
+        } catch (err) {
+          console.error('port-forward do service:', errorMessage(err))
+          resolvedAt = 0
+          socket.destroy()
+        }
+      })()
+    })
+    await new Promise<void>((res, rej) => {
+      server.once('error', rej)
+      server.listen(opts.localPort ?? 0, '127.0.0.1', () => res())
+    })
+    const address = server.address()
+    info.localPort = typeof address === 'object' && address ? address.port : opts.localPort ?? 0
+    this.forwards.set(info.id, { info, server, sockets })
+    return info
+  }
+
   stopPortForward(id: string): void {
     const f = this.forwards.get(id)
     if (!f) return

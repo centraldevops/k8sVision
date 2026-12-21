@@ -182,6 +182,7 @@ function registerIpc(): void {
   ipcMain.on('exec:resize', (_e, id: string, cols: number, rows: number) => streams.resizeExec(id, cols, rows))
 
   handle('pf:start', (_e, opts: Parameters<KubeApi['startPortForward']>[0]) => streams.startPortForward(opts))
+  handle('pf:startService', (_e, opts: Parameters<KubeApi['startServicePortForward']>[0]) => streams.startServicePortForward(opts))
   handle('pf:stop', (_e, id: string) => streams.stopPortForward(id))
   handle('pf:list', () => streams.listPortForwards())
 

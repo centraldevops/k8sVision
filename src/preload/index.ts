@@ -60,6 +60,7 @@ const api: KubeApi = {
   onExecExit: (cb) => subscribe('exec:exit', cb),
 
   startPortForward: (opts) => ipcRenderer.invoke('pf:start', opts),
+  startServicePortForward: (opts) => ipcRenderer.invoke('pf:startService', opts),
   stopPortForward: (id) => ipcRenderer.invoke('pf:stop', id),
   listPortForwards: () => ipcRenderer.invoke('pf:list'),
   openExternal: (url) => ipcRenderer.invoke('shell:open', url),

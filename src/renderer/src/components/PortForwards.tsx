@@ -16,12 +16,12 @@ export function PortForwards() {
         <h2>Port-forwards ativos</h2>
       </div>
       {items.length === 0 ? (
-        <div className="muted pad">Nenhum port-forward ativo. Abra um pod e clique em uma porta do container para iniciar.</div>
+        <div className="muted pad">Nenhum port-forward ativo. Abra um Service (aba Port-forward) ou um pod (porta do container) para iniciar.</div>
       ) : (
         <table>
           <thead>
             <tr>
-              <th>Pod</th>
+              <th>Destino</th>
               <th>Namespace</th>
               <th>Porta remota</th>
               <th>Endereço local</th>
@@ -31,7 +31,15 @@ export function PortForwards() {
           <tbody>
             {items.map((p) => (
               <tr key={p.id}>
-                <td>{p.pod}</td>
+                <td>
+                  {p.service ? (
+                    <>
+                      service/{p.service}:{p.servicePort} <span className="muted small">via {p.pod}</span>
+                    </>
+                  ) : (
+                    p.pod
+                  )}
+                </td>
                 <td>{p.namespace}</td>
                 <td>{p.remotePort}</td>
                 <td>

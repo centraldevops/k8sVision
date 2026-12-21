@@ -203,6 +203,10 @@ export interface PortForwardInfo {
   pod: string
   remotePort: number
   localPort: number
+  /** Port-forward aberto por um Service: a conexão vai para um pod pronto dele. */
+  service?: string
+  /** Porta do Service (a remotePort é a porta do contêiner). */
+  servicePort?: number
 }
 
 export interface HelmRelease {
@@ -344,6 +348,8 @@ export interface KubeApi {
   onExecExit(cb: (id: string, reason?: string) => void): () => void
   // Port-forward
   startPortForward(opts: { namespace: string; pod: string; remotePort: number; localPort?: number }): Promise<PortForwardInfo>
+  /** Port-forward de um Service: escolhe um pod pronto do selector a cada conexão. */
+  startServicePortForward(opts: { namespace: string; service: string; port: number; localPort?: number }): Promise<PortForwardInfo>
   stopPortForward(id: string): Promise<void>
   listPortForwards(): Promise<PortForwardInfo[]>
   openExternal(url: string): Promise<void>

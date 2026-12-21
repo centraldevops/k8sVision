@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { ResourceRef } from '@shared/api'
+import type { PortForwardInfo, ResourceRef } from '@shared/api'
 import { age, type KubeObject, type ResourceKind } from '@shared/resources'
 import { errorText, formatBytes, formatCores, kube, parseCpu, parseMemory } from '../util'
 import { Icon, type IconName } from './icons'
@@ -9,7 +9,7 @@ import { ShellView } from './ShellView'
 import { NodePods, NodeShellView } from './NodeViews'
 import { YamlEditor } from './YamlEditor'
 
-type Tab = 'resumo' | 'yaml' | 'eventos' | 'logs' | 'shell' | 'pods' | 'node-shell'
+type Tab = 'resumo' | 'yaml' | 'eventos' | 'logs' | 'shell' | 'pods' | 'node-shell' | 'portforward'
 
 interface Props {
   kind: ResourceKind
@@ -74,7 +74,8 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod }: Pr
     ['yaml', 'YAML', 'code'],
     ['eventos', 'Eventos', 'bell'],
     ...(isPod ? ([['logs', 'Logs', 'logs'], ['shell', 'Shell', 'terminal']] as [Tab, string, IconName][]) : []),
-    ...(isNode ? ([['pods', 'Pods', 'workloads'], ['node-shell', 'Shell do nó', 'server-terminal']] as [Tab, string, IconName][]) : [])
+    ...(isNode ? ([['pods', 'Pods', 'workloads'], ['node-shell', 'Shell do nó', 'server-terminal']] as [Tab, string, IconName][]) : []),
+    ...(kind.kind === 'Service' ? ([['portforward', 'Port-forward', 'portforwards']] as [Tab, string, IconName][]) : [])
   ]
 
   return (
@@ -158,6 +159,7 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod }: Pr
         {tab === 'logs' && isPod && <LogsView pod={obj} />}
         {tab === 'shell' && isPod && <ShellView pod={obj} />}
         {tab === 'pods' && isNode && <NodePods node={ref.name} onOpenPod={onOpenPod} />}
+        {tab === 'portforward' && kind.kind === 'Service' && <ServicePortForward svc={obj} />}
         {tab === 'node-shell' && isNode && <NodeShellView node={ref.name} />}
       </div>
     </section>
@@ -445,5 +447,123 @@ function Events({ refObj }: { refObj: ResourceRef }) {
         ))}
       </tbody>
     </table>
+  )
+}
+
+/** Aba de port-forward de um Service: uma linha por porta, com início, abrir no navegador e parar. */
+function ServicePortForward({ svc }: { svc: KubeObject }) {
+  const dialog = useDialog()
+  const ns = svc.metadata.namespace!
+  const name = svc.metadata.name
+  const ports: { name?: string; port: number; targetPort?: number | string; protocol?: string }[] = svc.spec?.ports ?? []
+  const [active, setActive] = useState<PortForwardInfo[]>([])
+  const [local, setLocal] = useState<Record<number, string>>({})
+  const [busy, setBusy] = useState<number>()
+  const load = () =>
+    kube()
+      .listPortForwards()
+      .then((l) => setActive(l.filter((p) => p.service === name && p.namespace === ns)))
+      .catch(() => undefined)
+  useEffect(() => {
+    void load()
+    const t = setInterval(load, 3000)
+    return () => clearInterval(t)
+  }, [ns, name])
+
+  const noSelector = !svc.spec?.selector || Object.keys(svc.spec.selector).length === 0
+  const start = async (port: number, open: boolean) => {
+    setBusy(port)
+    try {
+      const v = local[port]
+      const pf = await kube().startServicePortForward({ namespace: ns, service: name, port, localPort: v ? Number(v) : undefined })
+      dialog.notify(`Encaminhando localhost:${pf.localPort} → service/${name}:${port}`)
+      if (open) void kube().openExternal(`http://localhost:${pf.localPort}`)
+      await load()
+    } catch (err) {
+      dialog.notify(errorText(err), 'error')
+    } finally {
+      setBusy(undefined)
+    }
+  }
+
+  return (
+    <div className="svc-pf">
+      <p className="muted small">
+        Abre uma porta no seu computador (127.0.0.1) que leva até um pod pronto deste Service. O encaminhamento fica ativo até você parar ou fechar o app,
+        e também aparece em Rede › Port-forwards.
+      </p>
+      {svc.spec?.type === 'ExternalName' && <div className="hint">Service do tipo ExternalName não tem pods: não dá para fazer port-forward.</div>}
+      {noSelector && svc.spec?.type !== 'ExternalName' && (
+        <div className="hint">Este Service não tem selector, então não há pods para encaminhar.</div>
+      )}
+      <table className="compact">
+        <thead>
+          <tr>
+            <th>Porta</th>
+            <th>Destino no pod</th>
+            <th>Porta local</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {ports.map((p) => {
+            const on = active.filter((a) => a.servicePort === p.port)
+            const tcp = (p.protocol ?? 'TCP') === 'TCP'
+            return (
+              <tr key={p.port}>
+                <td>
+                  <b>{p.port}</b>/{p.protocol ?? 'TCP'} {p.name && <span className="muted">({p.name})</span>}
+                </td>
+                <td className="mono">{p.targetPort ?? p.port}</td>
+                <td>
+                  {on.length ? (
+                    on.map((a) => (
+                      <div key={a.id} className="pf-on">
+                        <span className="dot-on" />
+                        <button className="link" onClick={() => void kube().openExternal(`http://localhost:${a.localPort}`)} title="Abrir no navegador">
+                          localhost:{a.localPort}
+                        </button>
+                        <button className="icon-btn" title="Copiar endereço" onClick={() => void navigator.clipboard.writeText(`localhost:${a.localPort}`).then(() => dialog.notify('Endereço copiado'))}>
+                          ⎘
+                        </button>
+                        <span className="muted small">via {a.pod}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <input
+                      className="pf-port"
+                      type="number"
+                      placeholder="automática"
+                      value={local[p.port] ?? ''}
+                      onChange={(e) => setLocal({ ...local, [p.port]: e.target.value })}
+                      disabled={!tcp || noSelector}
+                    />
+                  )}
+                </td>
+                <td className="pf-actions">
+                  {on.length ? (
+                    on.map((a) => (
+                      <button key={a.id} className="danger" onClick={() => void kube().stopPortForward(a.id).then(load)}>
+                        Parar
+                      </button>
+                    ))
+                  ) : (
+                    <>
+                      <button disabled={!tcp || noSelector || busy === p.port} onClick={() => void start(p.port, false)}>
+                        Iniciar
+                      </button>
+                      <button className="primary" disabled={!tcp || noSelector || busy === p.port} onClick={() => void start(p.port, true)}>
+                        Iniciar e abrir ↗
+                      </button>
+                    </>
+                  )}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      {ports.some((p) => (p.protocol ?? 'TCP') !== 'TCP') && <p className="muted small">Portas UDP não podem ser encaminhadas (o Kubernetes só encaminha TCP).</p>}
+    </div>
   )
 }
