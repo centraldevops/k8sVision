@@ -159,7 +159,7 @@ export function ClusterHealth({ refreshKey }: { refreshKey: number }) {
         <Kpi icon="workloads" label="Pods" alloc={String(a.pods.alloc)} req={a.r.podsPct} reqLabel={`${a.pods.count} em execução`} />
       </div>
       <div className="health-body">
-        <CapacityMap nodes={cap.nodes} metrics={cap.metricsAvailable} />
+        <CapacityChart nodes={cap.nodes} metrics={cap.metricsAvailable} />
         <ul className="findings">
           {a.findings.map((x, i) => (
             <li key={i} className={x.level}>
@@ -238,10 +238,9 @@ function CapacityMap({ nodes, metrics }: { nodes: NodeCapacity[]; metrics: boole
     labelY.set(n.name, ly)
   }
   return (
-    <div className="capmap">
-      <div className="capmap-title">
-        Mapa de capacidade
-        <span className="muted small">● reservado (requests) · ○ uso real · tamanho = nº de pods</span>
+    <div className="capmap bare">
+      <div className="capmap-legend">
+        <span>● reservado (requests) · ○ uso real · tamanho = nº de pods</span>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Mapa de capacidade dos nós">
         {/* zonas */}
@@ -295,6 +294,224 @@ function CapacityMap({ nodes, metrics }: { nodes: NodeCapacity[]; metrics: boole
           )
         })}
       </svg>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Visualizações alternativas do mapa de capacidade (em avaliação).
+// ---------------------------------------------------------------------------
+
+type ChartId = 'barras' | 'aneis' | 'calor' | 'folga' | 'bolhas'
+const CHARTS: [ChartId, string][] = [
+  ['barras', 'Barras por nó'],
+  ['aneis', 'Anéis'],
+  ['calor', 'Mapa de calor'],
+  ['folga', 'Folga'],
+  ['bolhas', 'Bolhas']
+]
+const tone = (v: number) => (v >= 85 ? 'error' : v >= 70 ? 'warn' : 'ok')
+const sortNodes = (nodes: NodeCapacity[]) =>
+  [...nodes].sort((a, b) => Number(isWorker(b)) - Number(isWorker(a)) || a.name.localeCompare(b.name))
+
+function CapacityChart({ nodes, metrics }: { nodes: NodeCapacity[]; metrics: boolean }) {
+  const [id, setId] = useState<ChartId>(() => (localStorage.getItem('k8sv.capChart') as ChartId) || 'barras')
+  const pick = (v: ChartId) => {
+    setId(v)
+    localStorage.setItem('k8sv.capChart', v)
+  }
+  return (
+    <div className="capchart">
+      <div className="capchart-tabs" role="tablist">
+        {CHARTS.map(([v, label]) => (
+          <button key={v} role="tab" className={id === v ? 'active' : ''} onClick={() => pick(v)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {id === 'barras' && <NodeBars nodes={nodes} metrics={metrics} />}
+      {id === 'aneis' && <NodeRings nodes={nodes} metrics={metrics} />}
+      {id === 'calor' && <NodeHeat nodes={nodes} metrics={metrics} />}
+      {id === 'folga' && <NodeHeadroom nodes={nodes} />}
+      {id === 'bolhas' && <CapacityMap nodes={nodes} metrics={metrics} />}
+    </div>
+  )
+}
+
+/** A: por nó, duas barras (CPU e memória): faixa clara = reservado, faixa sólida = uso, traço = limits. */
+function NodeBars({ nodes, metrics }: { nodes: NodeCapacity[]; metrics: boolean }) {
+  const Bar = ({ req, use, lim, title }: { req: number; use?: number; lim: number; title: string }) => {
+    const peak = Math.max(req, use ?? 0)
+    return (
+      <div className="nb-track" title={title}>
+        <div className={`nb-req ${tone(req)}`} style={{ width: `${Math.min(100, req)}%` }} />
+        {use != null && <div className={`nb-use ${tone(use)}`} style={{ width: `${Math.min(100, use)}%` }} />}
+        {lim > 0 && <div className="nb-lim" style={{ left: `${Math.min(100, lim)}%` }} />}
+        <span className={`nb-val ${tone(peak)}`}>{fmtPct(peak)}</span>
+      </div>
+    )
+  }
+  return (
+    <div className="nb">
+      <div className="capmap-legend">
+        <span><i className="lg req" /> reservado</span>
+        {metrics && <span><i className="lg use" /> uso real</span>}
+        <span><i className="lg lim" /> limits</span>
+      </div>
+      <div className="nb-grid">
+        <span />
+        <span className="nb-h"><Icon name="cpu" size={13} /> CPU</span>
+        <span className="nb-h"><Icon name="memory" size={13} /> Memória</span>
+        <span className="nb-h">Pods</span>
+        {sortNodes(nodes).map((n) => {
+          const c = { req: pct(n.cpu.requests, n.cpu.allocatable), use: n.cpu.usage != null ? pct(n.cpu.usage, n.cpu.allocatable) : undefined, lim: pct(n.cpu.limits, n.cpu.allocatable) }
+          const m = { req: pct(n.memory.requests, n.memory.allocatable), use: n.memory.usage != null ? pct(n.memory.usage, n.memory.allocatable) : undefined, lim: pct(n.memory.limits, n.memory.allocatable) }
+          return (
+            <div key={n.name} className={`nb-row ${isWorker(n) ? '' : 'system'}`}>
+              <span className="nb-name" title={n.name}>
+                {short(n.name)}
+                {!isWorker(n) && <em>cp</em>}
+              </span>
+              <Bar {...c} title={`CPU: reservado ${fmtPct(c.req)}${c.use != null ? `, uso ${fmtPct(c.use)}` : ''}, limits ${fmtPct(c.lim)} de ${formatCores(n.cpu.allocatable)}`} />
+              <Bar {...m} title={`Memória: reservado ${fmtPct(m.req)}${m.use != null ? `, uso ${fmtPct(m.use)}` : ''}, limits ${fmtPct(m.lim)} de ${formatBytes(n.memory.allocatable)}`} />
+              <span className="nb-pods">{n.pods.count}<small>/{n.pods.allocatable}</small></span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/** B: um cartão por nó com anéis concêntricos: externo CPU, interno memória; arco = uso, marca = reservado. */
+function NodeRings({ nodes, metrics }: { nodes: NodeCapacity[]; metrics: boolean }) {
+  const Ring = ({ r, use, req, cls }: { r: number; use: number; req: number; cls: string }) => {
+    const c = 2 * Math.PI * r
+    const a = (Math.min(100, req) / 100) * 2 * Math.PI - Math.PI / 2
+    return (
+      <>
+        <circle cx="40" cy="40" r={r} className="rg-bg" />
+        <circle cx="40" cy="40" r={r} className={`rg-arc ${cls} ${tone(use)}`} strokeDasharray={`${(Math.min(100, use) / 100) * c} ${c}`} transform="rotate(-90 40 40)" />
+        <line x1={40 + (r - 5) * Math.cos(a)} y1={40 + (r - 5) * Math.sin(a)} x2={40 + (r + 5) * Math.cos(a)} y2={40 + (r + 5) * Math.sin(a)} className="rg-mark" />
+      </>
+    )
+  }
+  return (
+    <div>
+      <div className="capmap-legend">
+        <span>anel externo = CPU · interno = memória</span>
+        <span>{metrics ? 'arco = uso real' : 'arco = reservado'} · traço = reservado</span>
+      </div>
+      <div className="rings">
+        {sortNodes(nodes).map((n) => {
+          const cr = pct(n.cpu.requests, n.cpu.allocatable)
+          const mr = pct(n.memory.requests, n.memory.allocatable)
+          const cu = n.cpu.usage != null ? pct(n.cpu.usage, n.cpu.allocatable) : cr
+          const mu = n.memory.usage != null ? pct(n.memory.usage, n.memory.allocatable) : mr
+          const worst = Math.max(cr, mr, cu, mu)
+          return (
+            <div key={n.name} className={`ring-card ${isWorker(n) ? '' : 'system'}`} title={`${n.name}\nCPU: uso ${fmtPct(cu)}, reservado ${fmtPct(cr)}\nMemória: uso ${fmtPct(mu)}, reservado ${fmtPct(mr)}\nPods: ${n.pods.count}/${n.pods.allocatable}`}>
+              <svg width="80" height="80" viewBox="0 0 80 80">
+                <Ring r={34} use={cu} req={cr} cls="cpu" />
+                <Ring r={24} use={mu} req={mr} cls="mem" />
+                <text x="40" y="44" textAnchor="middle" className={`ring-pct ${tone(worst)}`}>{fmtPct(worst)}</text>
+              </svg>
+              <div className="ring-name">{short(n.name)}{!isWorker(n) && <em> cp</em>}</div>
+              <div className="ring-sub">
+                <span><Icon name="cpu" size={11} /> {fmtPct(cu)}</span>
+                <span><Icon name="memory" size={11} /> {fmtPct(mu)}</span>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/** C: tabela de calor: linhas = nós, colunas = métricas; a cor da célula indica o nível. */
+function NodeHeat({ nodes, metrics }: { nodes: NodeCapacity[]; metrics: boolean }) {
+  const cols: [string, (n: NodeCapacity) => number | undefined][] = [
+    ['CPU reservada', (n) => pct(n.cpu.requests, n.cpu.allocatable)],
+    ...(metrics ? ([['CPU em uso', (n: NodeCapacity) => (n.cpu.usage != null ? pct(n.cpu.usage, n.cpu.allocatable) : undefined)]] as [string, (n: NodeCapacity) => number | undefined][]) : []),
+    ['CPU limits', (n) => pct(n.cpu.limits, n.cpu.allocatable)],
+    ['Mem. reservada', (n) => pct(n.memory.requests, n.memory.allocatable)],
+    ...(metrics ? ([['Mem. em uso', (n: NodeCapacity) => (n.memory.usage != null ? pct(n.memory.usage, n.memory.allocatable) : undefined)]] as [string, (n: NodeCapacity) => number | undefined][]) : []),
+    ['Mem. limits', (n) => pct(n.memory.limits, n.memory.allocatable)],
+    ['Pods', (n) => pct(n.pods.count, n.pods.allocatable)]
+  ]
+  const bg = (v: number) => {
+    const k = Math.min(1, v / 100)
+    const hue = 150 - Math.min(150, Math.max(0, (v - 20) * 1.9))
+    return `hsla(${hue}, 70%, 45%, ${0.15 + k * 0.7})`
+  }
+  return (
+    <div className="heat">
+      <table>
+        <thead>
+          <tr>
+            <th />
+            {cols.map(([h]) => <th key={h}>{h}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {sortNodes(nodes).map((n) => (
+            <tr key={n.name} className={isWorker(n) ? '' : 'system'}>
+              <td className="heat-name" title={n.name}>{short(n.name)}{!isWorker(n) && <em> cp</em>}</td>
+              {cols.map(([h, f]) => {
+                const v = f(n)
+                return (
+                  <td key={h} className="heat-cell" style={v != null ? { background: bg(v) } : undefined}>
+                    {v != null ? fmtPct(v) : '—'}
+                  </td>
+                )
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="heat-scale"><span>0%</span><i /><span>100%+</span></div>
+    </div>
+  )
+}
+
+/** D: folga por nó: quanta CPU e memória ainda podem ser reservadas e quantos pods médios cabem. */
+function NodeHeadroom({ nodes }: { nodes: NodeCapacity[] }) {
+  const workers = nodes.filter(isWorker)
+  const pool = workers.length ? workers : nodes
+  const totalPods = pool.reduce((a, n) => a + n.pods.count, 0) || 1
+  const avgCpu = pool.reduce((a, n) => a + n.cpu.requests, 0) / totalPods
+  const avgMem = pool.reduce((a, n) => a + n.memory.requests, 0) / totalPods
+  const rows = pool.map((n) => {
+    const freeCpu = Math.max(0, n.cpu.allocatable - n.cpu.requests)
+    const freeMem = Math.max(0, n.memory.allocatable - n.memory.requests)
+    const byCpu = avgCpu > 0 ? freeCpu / avgCpu : Infinity
+    const byMem = avgMem > 0 ? freeMem / avgMem : Infinity
+    const byPods = n.pods.allocatable - n.pods.count
+    const fit = Math.max(0, Math.floor(Math.min(byCpu, byMem, byPods)))
+    const limiter = fit === Math.floor(byCpu) ? 'CPU' : fit === Math.floor(byMem) ? 'memória' : 'nº de pods'
+    return { n, freeCpu, freeMem, fit, limiter, cpuFree: pct(freeCpu, n.cpu.allocatable), memFree: pct(freeMem, n.memory.allocatable) }
+  })
+  const maxFit = Math.max(1, ...rows.map((r) => r.fit))
+  const total = rows.reduce((a, r) => a + r.fit, 0)
+  return (
+    <div className="hr">
+      <div className="hr-total">
+        <b>{total}</b> pods do tamanho médio ({formatCores(avgCpu)} CPU · {formatBytes(avgMem)}) ainda cabem nos nós de trabalho
+      </div>
+      {rows
+        .sort((a, b) => b.fit - a.fit)
+        .map((r) => (
+          <div key={r.n.name} className="hr-row" title={`Livre para reservar: ${formatCores(r.freeCpu)} CPU (${fmtPct(r.cpuFree)}) · ${formatBytes(r.freeMem)} (${fmtPct(r.memFree)})`}>
+            <span className="nb-name">{short(r.n.name)}</span>
+            <div className="hr-track">
+              <div className={`hr-fill ${r.fit < maxFit * 0.25 ? 'warn' : 'ok'}`} style={{ width: `${(r.fit / maxFit) * 100}%` }} />
+            </div>
+            <span className="hr-count"><b>+{r.fit}</b> pods</span>
+            <span className="hr-lim">limitado por {r.limiter}</span>
+            <span className="hr-free"><Icon name="cpu" size={11} /> {formatCores(r.freeCpu)} · <Icon name="memory" size={11} /> {formatBytes(r.freeMem)}</span>
+          </div>
+        ))}
     </div>
   )
 }
