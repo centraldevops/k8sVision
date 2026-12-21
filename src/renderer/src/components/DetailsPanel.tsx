@@ -135,8 +135,8 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod }: Pr
               Drain
             </button>
           )}
-          <button className="danger" onClick={doDelete}>
-            Excluir
+          <button className="danger icon-btn" onClick={doDelete} title={`Excluir ${kind.kind}`} aria-label={`Excluir ${kind.kind}`}>
+            <Icon name="trash" size={16} />
           </button>
           <button className="icon" title="Fechar" onClick={onClose}>
             ✕

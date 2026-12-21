@@ -567,3 +567,4 @@ table.clickable tbody tr:hover { background: var(--bg-3); }
 .selo-icon b { color: #0b1015; }
 .health .sem-cat { color: var(--text); } .health .ckl-label { color: var(--text); }
 .sem-why { white-space: normal; overflow: visible; line-height: 1.35; } .sem-item { align-items: start; } .sem-light { margin-top: 3px; }
+button.icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 5px 8px; }

@@ -3,6 +3,7 @@ import type { PodMetric } from '@shared/api'
 import type { KubeObject, ResourceKind } from '@shared/resources'
 import { errorText, formatBytes, formatCores, kube } from '../util'
 import { useDialog } from './Dialog'
+import { Icon } from './icons'
 
 interface Props {
   kind: ResourceKind
@@ -204,8 +205,8 @@ export function ResourceTable({ kind, namespace, selectedUid, refreshKey, onSele
         {checkedRows.length > 0 && (
           <>
             <span className="selection-pill">{checkedRows.length} selecionado(s)</span>
-            <button className="danger" onClick={deleteChecked}>
-              Excluir selecionados
+            <button className="danger icon-btn" onClick={deleteChecked} title="Excluir selecionados" aria-label="Excluir selecionados">
+              <Icon name="trash" size={16} />
             </button>
             <button className="link" onClick={() => setChecked(new Set())}>
               limpar

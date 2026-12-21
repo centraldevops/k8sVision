@@ -27,6 +27,7 @@ export type IconName =
   | 'terminal'
   | 'server-terminal'
   | 'cpu'
+  | 'trash'
   | 'memory'
 
 const PATHS: Record<IconName, ReactNode> = {
@@ -43,6 +44,14 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <rect x="2.5" y="6" width="19" height="10" rx="1.5" />
       <path d="M6.5 9.5v3M10 9.5v3M14 9.5v3M17.5 9.5v3M5 16v3M9 16v3M13 16v3M17 16v3" />
+    </>
+  ),
+  // Lixeira com tampa e frisos.
+  trash: (
+    <>
+      <path d="M4 7h16M9.5 7V4.5h5V7" />
+      <path d="M6 7l1 13h10l1-13" />
+      <path d="M10 11v5.5M14 11v5.5" />
     </>
   ),
   // Abas do painel de detalhes.
