@@ -2,6 +2,10 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.3.1 — 21/12/2026
+
+- O app começa vazio: o kubeconfig do computador (~/.kube/config ou KUBECONFIG) só é lido se você ligar a opção em Preferências > Clusters.
+
 ## 0.3.0 — 21/12/2026
 
 - Visão geral com painel de Saúde e capacidade: alocável, reservado (requests), uso real e limits de CPU, memória e pods.

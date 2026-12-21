@@ -21,6 +21,8 @@ export interface Settings {
   /** Ferramenta de IA escolhida: id do catálogo, 'custom' ou 'none'. */
   aiTool?: string
   aiCustomCommand?: string
+  /** Ler o kubeconfig do sistema (KUBECONFIG ou ~/.kube/config). Desligado por padrão: o app começa vazio. */
+  readSystemKubeconfig?: boolean
   /** Servidor MCP local para a IA ver e operar o app. Desligado por padrão. */
   aiMcpEnabled?: boolean
 }

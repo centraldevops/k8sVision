@@ -177,6 +177,9 @@ export interface KubeApi {
   importLensKubeconfig(path: string, label: string): Promise<{ added: number; sourceId: string; activated?: string; warnings: string[] }>
   removeKubeconfigSource(sourceId: string): Promise<void>
   renameKubeconfigSource(sourceId: string, label: string): Promise<void>
+  /** Leitura automática do kubeconfig do sistema (desligada por padrão). */
+  getSystemKubeconfig(): Promise<{ enabled: boolean; paths: { path: string; exists: boolean }[] }>
+  setSystemKubeconfig(enabled: boolean): Promise<void>
   // Recursos
   listNamespaces(): Promise<string[]>
   list(apiVersion: string, kind: string, namespace?: string): Promise<KubeObject[]>

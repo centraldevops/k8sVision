@@ -102,6 +102,21 @@ export class KubeManager {
    * arquivos vinculados em versões antigas e os kubeconfigs importados para o armazenamento do app.
    * Nada é mesclado: cada origem tem seu próprio KubeConfig, e contextos com o mesmo nome convivem.
    */
+  /** Caminhos do kubeconfig do sistema e se a leitura automática está ligada. */
+  systemKubeconfig(): { enabled: boolean; paths: { path: string; exists: boolean }[] } {
+    const defaults = process.env.KUBECONFIG
+      ? process.env.KUBECONFIG.split(process.platform === 'win32' ? ';' : ':').filter(Boolean)
+      : [join(homedir(), '.kube', 'config')]
+    return { enabled: !!loadSettings().readSystemKubeconfig, paths: defaults.map((path) => ({ path, exists: existsSync(path) })) }
+  }
+
+  setSystemKubeconfig(enabled: boolean): void {
+    const settings = loadSettings()
+    settings.readSystemKubeconfig = enabled
+    saveSettings(settings)
+    this.reload()
+  }
+
   reload(): void {
     const previous = this.active ? keyOf(this.active.source.id, this.active.context) : undefined
     this.sources = []
@@ -111,7 +126,7 @@ export class KubeManager {
       : [join(homedir(), '.kube', 'config')]
     const defaultSet = new Set(defaults.map((p) => resolve(p).toLowerCase()))
 
-    for (const path of defaults) {
+    for (const path of settings.readSystemKubeconfig ? defaults : []) {
       if (existsSync(path)) this.sources.push(this.load({ id: `system:${path}`, label: defaults.length > 1 ? `Sistema (${basename(path)})` : 'Sistema (~/.kube/config)', kind: 'system', path }))
     }
     for (const path of new Set(settings.kubeconfigs ?? [])) {

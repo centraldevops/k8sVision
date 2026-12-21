@@ -17,6 +17,8 @@ const api: KubeApi = {
   importKubeconfig: (text, opts) => ipcRenderer.invoke('kubeconfig:import', text, opts),
   removeKubeconfigSource: (id) => ipcRenderer.invoke('kubeconfig:remove', id),
   renameKubeconfigSource: (id, label) => ipcRenderer.invoke('kubeconfig:rename', id, label),
+  getSystemKubeconfig: () => ipcRenderer.invoke('kubeconfig:systemGet'),
+  setSystemKubeconfig: (enabled) => ipcRenderer.invoke('kubeconfig:systemSet', enabled),
 
   listNamespaces: () => ipcRenderer.invoke('ns:list'),
   list: (apiVersion, kind, namespace) => ipcRenderer.invoke('res:list', apiVersion, kind, namespace),

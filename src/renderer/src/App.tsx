@@ -4,6 +4,7 @@ import { kindFromCrd, resolveCatalog, RESOURCES, type KubeObject, type ResourceK
 import { DetailsPanel } from './components/DetailsPanel'
 import { AiSettings } from './components/AiSettings'
 import { AiPanel } from './components/AiPanel'
+import { ClusterPrefs } from './components/ClusterPrefs'
 import { Icon } from './components/icons'
 import { DialogProvider, useDialog } from './components/Dialog'
 import { CommandPalette } from './components/CommandPalette'
@@ -270,17 +271,22 @@ function Main() {
         <div className={`content ${selected ? 'with-details' : ''}`}>
           {loading ? (
             <div className="muted pad">Carregando…</div>
+          ) : contexts.length === 0 && view.type === 'settings' ? (
+            <div className="primary-pane">
+              <ClusterPrefs onChanged={() => void loadContexts()} />
+            </div>
           ) : contexts.length === 0 ? (
             <div className="empty">
-              <h2>Nenhum cluster encontrado</h2>
+              <h2>Nenhum cluster ainda</h2>
               <p className="muted">
-                Não encontramos clusters em ~/.kube/config nem na variável KUBECONFIG. Cole um kubeconfig ou escolha um arquivo para começar.
+                Cole um kubeconfig ou escolha um arquivo para começar. Para usar os clusters do kubeconfig deste computador (~/.kube/config), ligue a opção em Preferências.
               </p>
               <div className="empty-actions">
                 <button className="primary" onClick={addPaste}>
                   Colar kubeconfig
                 </button>
                 <button onClick={addFile}>Abrir arquivo…</button>
+                <button onClick={() => setView({ type: 'settings' })}>Preferências</button>
               </div>
             </div>
           ) : (
@@ -288,7 +294,12 @@ function Main() {
               <div className="primary-pane">
                 {view.type === 'overview' && <Overview refreshKey={refreshKey} />}
                 {view.type === 'portforwards' && <PortForwards />}
-                {view.type === 'settings' && <AiSettings onChanged={() => void loadAi()} />}
+                {view.type === 'settings' && (
+                  <div className="prefs-scroll">
+                    <ClusterPrefs onChanged={() => void loadContexts()} />
+                    <AiSettings onChanged={() => void loadAi()} />
+                  </div>
+                )}
                 {view.type === 'helm-releases' && <HelmReleases namespace={namespace} refreshKey={refreshKey} />}
                 {view.type === 'helm-charts' && <HelmCharts namespaces={namespaces} namespace={namespace} />}
                 {view.type === 'resource' && (

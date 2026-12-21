@@ -126,6 +126,11 @@ function registerIpc(): void {
     streams.stopAll()
     kube.removeSource(sourceId)
   })
+  handle('kubeconfig:systemGet', () => kube.systemKubeconfig())
+  handle('kubeconfig:systemSet', (_e, enabled: boolean) => {
+    streams.stopAll()
+    kube.setSystemKubeconfig(enabled)
+  })
   handle('kubeconfig:rename', (_e, sourceId: string, label: string) => kube.renameSource(sourceId, label))
 
   handle('ns:list', () => kube.listNamespaces())
