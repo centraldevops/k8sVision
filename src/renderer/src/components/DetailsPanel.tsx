@@ -238,19 +238,23 @@ function Summary({ obj, kind }: { obj: KubeObject; kind: ResourceKind }) {
 
 /**
  * Barra de recurso de um container: o preenchimento é o uso atual, a marca tracejada é o request
- * e o fim da trilha é o limit (sem limit, a escala vai um pouco além do maior valor conhecido).
+ * e o fim da trilha é o limit. Cores: verde até o request (ou 70% do limit), amarelo acima disso,
+ * vermelho a partir de 90% do limit ou acima dele.
  */
-function Gauge({ label, usage, request, limit, format }: { label: string; usage?: number; request?: number; limit?: number; format: (n?: number) => string }) {
-  const max = limit || Math.max(request ?? 0, usage ?? 0) * 1.25 || 1
+function Gauge({ label, icon, usage, request, limit, format }: { label: string; icon: IconName; usage?: number; request?: number; limit?: number; format: (n?: number) => string }) {
+  const max = limit ? Math.max(limit, usage ?? 0) : Math.max(request ?? 0, usage ?? 0) * 1.25 || 1
   const pct = (v?: number) => (v == null ? undefined : Math.min(100, (v / max) * 100))
   const u = pct(usage)
-  const ratio = usage != null && limit ? usage / limit : usage != null && request ? usage / request / 1.25 : 0
-  const tone = ratio >= 0.9 ? 'error' : ratio >= 0.7 ? 'warn' : 'ok'
+  const overLimit = usage != null && !!limit && usage >= limit * 0.9
+  const overRequest = usage != null && !!request && usage > request
+  const tone = usage == null ? undefined : overLimit ? 'error' : overRequest || (limit && usage >= limit * 0.7) ? 'warn' : 'ok'
   return (
     <div className="rgauge">
       <div className="rg-head">
-        <span className="rg-label">{label}</span>
-        <span className="rg-use">{usage != null ? format(usage) : 'sem métricas'}</span>
+        <span className="rg-label">
+          <Icon name={icon} size={15} /> {label}
+        </span>
+        <span className={`rg-use ${tone ?? ''}`}>{usage != null ? format(usage) : 'sem métricas'}</span>
       </div>
       <div className="rg-track" title={`Uso: ${format(usage)} · Request: ${format(request)} · Limit: ${limit ? format(limit) : 'sem limite'}`}>
         {u != null && <div className={`rg-fill ${tone}`} style={{ width: `${u}%` }} />}
@@ -258,10 +262,10 @@ function Gauge({ label, usage, request, limit, format }: { label: string; usage?
         {!limit && <div className="rg-nolimit" />}
       </div>
       <div className="rg-foot">
-        <span>
+        <span className={usage == null || !request ? '' : overRequest ? 'warn' : 'ok'}>
           <i className="dot req" /> request {format(request)}
         </span>
-        <span>
+        <span className={usage == null || !limit ? '' : overLimit ? 'error' : 'ok'}>
           <i className="dot lim" /> limit {limit ? format(limit) : 'sem limite'}
         </span>
       </div>
@@ -337,6 +341,7 @@ function PodContainers({ pod }: { pod: KubeObject }) {
               <div className="rgauges">
                 <Gauge
                   label="CPU"
+                  icon="cpu"
                   usage={usage.get(c.name)?.cpu}
                   request={parseCpu(c.resources?.requests?.cpu)}
                   limit={parseCpu(c.resources?.limits?.cpu)}
@@ -344,6 +349,7 @@ function PodContainers({ pod }: { pod: KubeObject }) {
                 />
                 <Gauge
                   label="Memória"
+                  icon="memory"
                   usage={usage.get(c.name)?.memory}
                   request={parseMemory(c.resources?.requests?.memory)}
                   limit={parseMemory(c.resources?.limits?.memory)}

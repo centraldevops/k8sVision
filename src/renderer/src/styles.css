@@ -329,10 +329,11 @@ table.clickable tbody tr:hover { background: var(--bg-3); }
 .icon-tabs .tab-label { margin-left: 10px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
 .rgauges { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; }
 .rg-head { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
-.rg-label { color: var(--muted); }
+.rg-label { color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
 .rg-use { font-weight: 600; }
 .rg-track { position: relative; height: 8px; border-radius: 4px; background: var(--bg-2); border: 1px solid var(--line); overflow: visible; }
-.rg-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--accent); }
+.rg-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: #31c48d; }
+.rg-fill.ok { background: #31c48d; }
 .rg-fill.warn { background: #e3a008; }
 .rg-fill.error { background: #f05252; }
 .rg-req { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px dashed #8ab4f8; }
@@ -341,3 +342,6 @@ table.clickable tbody tr:hover { background: var(--bg-3); }
 .rg-foot .dot { display: inline-block; width: 8px; height: 8px; margin-right: 4px; vertical-align: -1px; }
 .rg-foot .dot.req { border-left: 2px dashed #8ab4f8; width: 0; height: 9px; }
 .rg-foot .dot.lim { border: 1px solid var(--muted); border-radius: 2px; }
+.rg-use.ok, .rg-foot .ok { color: #31c48d; }
+.rg-use.warn, .rg-foot .warn { color: #e3a008; }
+.rg-use.error, .rg-foot .error { color: #f05252; }

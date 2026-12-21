@@ -26,8 +26,25 @@ export type IconName =
   | 'logs'
   | 'terminal'
   | 'server-terminal'
+  | 'cpu'
+  | 'memory'
 
 const PATHS: Record<IconName, ReactNode> = {
+  // Chip com pinos nos quatro lados.
+  cpu: (
+    <>
+      <rect x="6" y="6" width="12" height="12" rx="1.5" />
+      <rect x="9.5" y="9.5" width="5" height="5" rx=".5" />
+      <path d="M9 2.5v3M15 2.5v3M9 18.5v3M15 18.5v3M2.5 9h3M2.5 15h3M18.5 9h3M18.5 15h3" />
+    </>
+  ),
+  // Pente de memória com contatos embaixo.
+  memory: (
+    <>
+      <rect x="2.5" y="6" width="19" height="10" rx="1.5" />
+      <path d="M6.5 9.5v3M10 9.5v3M14 9.5v3M17.5 9.5v3M5 16v3M9 16v3M13 16v3M17 16v3" />
+    </>
+  ),
   // Abas do painel de detalhes.
   info: (
     <>
