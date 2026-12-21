@@ -35,6 +35,7 @@ export type View =
   | { type: 'helm-charts' }
   | { type: 'settings' }
   | { type: 'security'; tab: SecurityTab }
+  | { type: 'apps' }
 
 interface Props {
   contexts: ContextInfo[]
@@ -290,6 +291,7 @@ export function Sidebar(props: Props) {
       </div>
       <nav>
         {topItem({ type: 'overview' }, 'overview', 'Visão geral')}
+        {topItem({ type: 'apps' }, 'apps', 'Aplicações')}
         {kindItem('nodes', 'nodes')}
         {['Workloads', 'Configuração', 'Autoscaling', 'Rede', 'Armazenamento'].map(resourceGroup)}
         {kindItem('namespaces', 'namespaces')}

@@ -10,6 +10,7 @@ import { StreamManager } from './streams'
 import { TerminalManager } from './terminal'
 import { AiTools } from './aitools'
 import { History } from './history'
+import { appMetrics, listApplications } from './apps'
 
 // Apps abertos pelo Finder/Dock não herdam o PATH do terminal. Plugins de autenticação
 // (aws, gke-gcloud-auth-plugin, kubelogin...) normalmente ficam nestas pastas.
@@ -160,6 +161,15 @@ function registerIpc(): void {
   handle('cluster:history', () => history.get())
   handle('cluster:workloads', () => kube.workloads())
   handle('cluster:security', () => kube.security())
+  handle('apps:list', () => listApplications(kube.kc))
+  handle('apps:metrics', (_e, app: Parameters<typeof appMetrics>[2]) => {
+    // Nomes vão para a URL do proxy: aceita só nomes válidos do Kubernetes.
+    const dns = /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/
+    if (!dns.test(app?.namespace) || !dns.test(app?.name) || !Array.isArray(app.pods) || !app.pods.every((p) => dns.test(p))) {
+      throw new Error('Aplicação inválida')
+    }
+    return appMetrics(kube.kc, kube.currentKey() ?? '', app)
+  })
   handle('cluster:podMetrics', (_e, ns?: string) => kube.podMetrics(ns))
 
   handle('logs:start', (e, opts: Parameters<KubeApi['startLogs']>[0]) => streams.startLogs(e.sender, opts))

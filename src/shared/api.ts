@@ -73,6 +73,44 @@ export interface ClusterCapacity {
   metricsAvailable: boolean
 }
 
+export type Tech = 'java' | 'python' | 'node' | 'go' | 'dotnet' | 'php' | 'ruby' | 'erlang' | 'web' | 'database' | 'other'
+
+/** Aplicação (workload) com a tecnologia detectada e o consumo atual. */
+export interface AppInfo {
+  namespace: string
+  name: string
+  kind: string
+  tech: Tech
+  /** Por que a tecnologia foi detectada (ex.: "imagem eclipse-temurin", "variável JAVA_OPTS"). */
+  evidence: string[]
+  image: string
+  pods: string[]
+  replicas: { ready: number; total: number }
+  cpu: { usage?: number; request: number; limit: number }
+  memory: { usage?: number; request: number; limit: number }
+  restarts: number
+  oomKilled: boolean
+  /** Configuração da JVM lida dos argumentos e de JAVA_OPTS (só os números, nunca o texto). */
+  jvm?: { xmx?: number; xms?: number; maxRamPct?: number }
+}
+
+export type Series = [number, number][]
+export interface AppMetrics {
+  source: 'prometheus' | 'pod' | 'none'
+  /** De onde vieram os números, para mostrar na tela. */
+  detail: string
+  cpu?: Series
+  memory?: Series
+  heapUsed?: Series
+  heapMax?: Series
+  nonHeap?: Series
+  gc?: Series
+  threads?: Series
+  /** As séries da JVM são leituras pontuais do pod (a tela acumula); gc é o contador total em segundos. */
+  jvmLive?: boolean
+  note?: string
+}
+
 export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN'
 export interface SevCount { critical: number; high: number; medium: number; low: number; unknown: number }
 
@@ -284,6 +322,10 @@ export interface KubeApi {
   workloads(): Promise<WorkloadSummary>
   /** Relatórios do Trivy Operator (Central de segurança). */
   security(): Promise<SecurityData>
+  /** Aplicações por namespace, com a tecnologia detectada. */
+  applications(): Promise<AppInfo[]>
+  /** Métricas da última hora de uma aplicação (Prometheus do cluster ou o próprio pod). */
+  appMetrics(app: { namespace: string; name: string; kind: string; tech: Tech; pods: string[] }): Promise<AppMetrics>
   podMetrics(namespace?: string): Promise<PodMetric[]>
   // Logs (stream)
   startLogs(opts: { id?: string; namespace: string; pod: string; container: string; tailLines?: number; previous?: boolean; timestamps?: boolean }): Promise<string>

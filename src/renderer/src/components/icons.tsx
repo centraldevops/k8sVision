@@ -30,6 +30,7 @@ export type IconName =
   | 'trash'
   | 'memory'
   | 'shield'
+  | 'apps'
 
 const PATHS: Record<IconName, ReactNode> = {
   // Chip com pinos nos quatro lados.
@@ -48,6 +49,14 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   // Lixeira com tampa e frisos.
+  apps: (
+    <>
+      <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="3.5" width="7" height="7" rx="3.5" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="3.5" />
+      <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
+    </>
+  ),
   shield: (
     <>
       <path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.4-7.5 9.5-4.3-1.1-7.5-4.9-7.5-9.5V6z" />

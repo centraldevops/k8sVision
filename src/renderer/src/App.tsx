@@ -14,6 +14,7 @@ import { HelmCharts, HelmReleases } from './components/Helm'
 import { ImportKubeconfig, type ImportRequest } from './components/ImportKubeconfig'
 import { LensImport } from './components/LensImport'
 import { Security } from './components/Security'
+import { Applications } from './components/Applications'
 import { Overview } from './components/Overview'
 import { PortForwards } from './components/PortForwards'
 import { ResourceTable } from './components/ResourceTable'
@@ -308,6 +309,7 @@ function Main() {
               <div className="primary-pane">
                 {view.type === 'overview' && <Overview refreshKey={refreshKey} onOpen={(r) => void openObject(r)} />}
                 {view.type === 'portforwards' && <PortForwards />}
+                {view.type === 'apps' && <Applications namespace={namespace} refreshKey={refreshKey} />}
                 {view.type === 'security' && <Security tab={view.tab} refreshKey={refreshKey} />}
                 {view.type === 'settings' && (
                   <div className="prefs-scroll">

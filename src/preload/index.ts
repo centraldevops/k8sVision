@@ -41,6 +41,8 @@ const api: KubeApi = {
   history: () => ipcRenderer.invoke('cluster:history'),
   workloads: () => ipcRenderer.invoke('cluster:workloads'),
   security: () => ipcRenderer.invoke('cluster:security'),
+  applications: () => ipcRenderer.invoke('apps:list'),
+  appMetrics: (app) => ipcRenderer.invoke('apps:metrics', app),
   podMetrics: (ns) => ipcRenderer.invoke('cluster:podMetrics', ns),
 
   startLogs: (opts) => ipcRenderer.invoke('logs:start', opts),
