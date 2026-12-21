@@ -214,86 +214,145 @@ function Kpi(props: { icon: 'cpu' | 'memory' | 'workloads'; label: string; alloc
 }
 
 /**
- * Mapa de capacidade: cada nó é um ponto em CPU reservada (vertical) × memória reservada
- * (horizontal). O anel ligado ao ponto marca o uso real: a distância entre os dois é a reserva
- * que não está sendo usada. Os cantos indicam ocioso, saturado e qual recurso aperta primeiro.
+ * Bolhas: cada nó é uma bolha em memória (horizontal) × CPU (vertical), no uso real ou no
+ * reservado (alternável, com animação). O tamanho é o nº de pods. Ao passar o mouse, aparece um
+ * cartão com uso e reserva do nó.
  */
 function CapacityMap({ nodes, metrics }: { nodes: NodeCapacity[]; metrics: boolean }) {
-  const W = 460
-  const H = 300
-  const P = { l: 46, r: 14, t: 14, b: 38 }
-  const x = (v: number) => P.l + (Math.min(110, v) / 110) * (W - P.l - P.r)
-  const y = (v: number) => H - P.b - (Math.min(110, v) / 110) * (H - P.t - P.b)
-  const ticks = [0, 25, 50, 75, 100]
+  const [mode, setMode] = useState<'uso' | 'reserva'>(metrics ? 'uso' : 'reserva')
+  const [showCp, setShowCp] = useState(false)
   const [hover, setHover] = useState<string>()
-  const maxPods = Math.max(1, ...nodes.map((n) => n.pods.count))
-  // Posiciona os rótulos sem sobreposição: empurra para baixo quem colide com um já colocado.
-  const labelY = new Map<string, number>()
-  const placed: { x: number; y: number }[] = []
-  for (const n of [...nodes].sort((a, b) => pct(b.cpu.requests, b.cpu.allocatable) - pct(a.cpu.requests, a.cpu.allocatable))) {
-    const lx = x(pct(n.memory.requests, n.memory.allocatable))
-    let ly = y(pct(n.cpu.requests, n.cpu.allocatable)) + 4
-    while (placed.some((q) => Math.abs(q.x - lx) < 70 && Math.abs(q.y - ly) < 11)) ly += 11
-    placed.push({ x: lx, y: ly })
-    labelY.set(n.name, ly)
+  const list = nodes.filter((n) => showCp || isWorker(n))
+  const pts = list.map((n) => {
+    const res = { x: pct(n.memory.requests, n.memory.allocatable), y: pct(n.cpu.requests, n.cpu.allocatable) }
+    const use =
+      n.memory.usage != null && n.cpu.usage != null ? { x: pct(n.memory.usage, n.memory.allocatable), y: pct(n.cpu.usage, n.cpu.allocatable) } : undefined
+    const at = mode === 'uso' && use ? use : res
+    const other = mode === 'uso' ? res : use
+    const level = !n.ready || n.pressures.length ? 'error' : tone(Math.max(at.x, at.y))
+    return { n, res, use, at, other, level }
+  })
+  // Escala automática por eixo: aproxima quando tudo está baixo (ex.: CPU em 5%), até 110%.
+  const nice = (v: number) => Math.min(110, Math.max(20, Math.ceil((v * 1.25 + 2) / 20) * 20))
+  const topX = nice(Math.max(0, ...pts.map((p) => p.at.x)))
+  const topY = nice(Math.max(0, ...pts.map((p) => p.at.y)))
+  const top = Math.max(topX, topY)
+  const W = 520
+  const H = 300
+  const P = { l: 44, r: 16, t: 12, b: 36 }
+  const x = (v: number) => P.l + (Math.min(topX, v) / topX) * (W - P.l - P.r)
+  const y = (v: number) => H - P.b - (Math.min(topY, v) / topY) * (H - P.t - P.b)
+  const ticksOf = (tp: number) => (tp > 100 ? [0, 25, 50, 75, 100] : [0, 1, 2, 3, 4].map((i) => (tp / 4) * i))
+  const maxPods = Math.max(1, ...list.map((n) => n.pods.count))
+  const radius = (n: NodeCapacity) => 11 + Math.sqrt(n.pods.count / maxPods) * 5
+  const tag = (name: string) => {
+    const m = /([a-z])(\d+)$/i.exec(name)
+    return m ? m[1] + m[2] : short(name).slice(-3)
   }
+  // Afasta bolhas sobrepostas (sem mudar o valor): a posição exata fica marcada por um ponto.
+  const disp = new Map<string, { x: number; y: number }>()
+  {
+    const b = pts.map((p) => ({ k: p.n.name, x: x(p.at.x), y: y(p.at.y), r: radius(p.n) }))
+    for (let it = 0; it < 60; it++)
+      for (let i = 0; i < b.length; i++)
+        for (let j = i + 1; j < b.length; j++) {
+          const dx = b[j].x - b[i].x || 0.01
+          const dy = b[j].y - b[i].y || 0.01
+          const d = Math.hypot(dx, dy)
+          const min = b[i].r + b[j].r + 2
+          if (d < min) {
+            const push = (min - d) / 2
+            b[i].x -= (dx / d) * push
+            b[i].y -= (dy / d) * push
+            b[j].x += (dx / d) * push
+            b[j].y += (dy / d) * push
+          }
+        }
+    for (const q of b) disp.set(q.k, { x: Math.max(P.l + q.r, Math.min(W - P.r - q.r, q.x)), y: Math.max(P.t + q.r, Math.min(H - P.b - q.r, q.y)) })
+  }
+  const hov = pts.find((p) => p.n.name === hover)
+  const zone = (x0: number, x1: number, y0: number, y1: number, cls: string) =>
+    x0 < topX && y0 < topY ? <rect x={x(x0)} y={y(Math.min(y1, topY))} width={x(Math.min(x1, topX)) - x(x0)} height={y(y0) - y(Math.min(y1, topY))} className={`zone ${cls}`} /> : null
   return (
-    <div className="capmap bare">
-      <div className="capmap-legend">
-        <span>● reservado (requests) · ○ uso real · tamanho = nº de pods</span>
+    <div className="capmap bare bub">
+      <div className="bub-bar">
+        <div className="seg">
+          <button className={mode === 'uso' ? 'on' : ''} disabled={!metrics} onClick={() => setMode('uso')}>Uso real</button>
+          <button className={mode === 'reserva' ? 'on' : ''} onClick={() => setMode('reserva')}>Reservado</button>
+        </div>
+        <label className="bub-cp">
+          <input type="checkbox" checked={showCp} onChange={(e) => setShowCp(e.target.checked)} /> mostrar control-plane
+        </label>
+        <span className="muted small">tamanho = nº de pods · escala automática: CPU até {topY}%, memória até {topX}%</span>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Mapa de capacidade dos nós">
-        {/* zonas */}
-        <rect x={x(0)} y={y(30)} width={x(30) - x(0)} height={y(0) - y(30)} className="zone idle" />
-        <rect x={x(80)} y={y(110)} width={x(110) - x(80)} height={y(80) - y(110)} className="zone hot" />
-        <rect x={x(80)} y={y(80)} width={x(110) - x(80)} height={y(0) - y(80)} className="zone warm" />
-        <rect x={x(0)} y={y(110)} width={x(80) - x(0)} height={y(80) - y(110)} className="zone warm" />
-        <text x={x(2)} y={y(3)} className="zone-label">ocioso</text>
-        <text x={x(108)} y={y(106)} textAnchor="end" className="zone-label">saturado</text>
-        <text x={x(108)} y={y(3)} textAnchor="end" className="zone-label">memória no limite</text>
-        <text x={x(2)} y={y(106)} className="zone-label">CPU no limite</text>
-        {ticks.map((t) => (
-          <g key={t}>
-            <line x1={x(t)} x2={x(t)} y1={y(0)} y2={y(110)} className="grid" />
-            <line x1={x(0)} x2={x(110)} y1={y(t)} y2={y(t)} className="grid" />
-            <text x={x(t)} y={H - P.b + 14} textAnchor="middle" className="tick">{t}%</text>
-            <text x={P.l - 6} y={y(t) + 4} textAnchor="end" className="tick">{t}%</text>
-          </g>
-        ))}
-        <line x1={x(100)} x2={x(100)} y1={y(0)} y2={y(110)} className="cap-line" />
-        <line x1={x(0)} x2={x(110)} y1={y(100)} y2={y(100)} className="cap-line" />
-        <text x={(W + P.l) / 2} y={H - 6} textAnchor="middle" className="axis">memória reservada do nó</text>
-        <text transform={`translate(12 ${(H - P.b + P.t) / 2}) rotate(-90)`} textAnchor="middle" className="axis">CPU reservada do nó</text>
-        {nodes.map((n) => {
-          const rx = pct(n.memory.requests, n.memory.allocatable)
-          const ry = pct(n.cpu.requests, n.cpu.allocatable)
-          const ux = n.memory.usage != null ? pct(n.memory.usage, n.memory.allocatable) : undefined
-          const uy = n.cpu.usage != null ? pct(n.cpu.usage, n.cpu.allocatable) : undefined
-          const size = 5 + (n.pods.count / maxPods) * 9
-          const level = !n.ready || n.pressures.length ? 'error' : Math.max(rx, ry) >= 85 ? 'error' : Math.max(rx, ry) >= 70 ? 'warn' : 'ok'
-          const cls = `node ${level} ${isWorker(n) ? '' : 'system'} ${hover && hover !== n.name ? 'dim' : ''}`
-          return (
-            <g key={n.name} className={cls} onMouseEnter={() => setHover(n.name)} onMouseLeave={() => setHover(undefined)}>
-              <title>
-                {`${n.name}${isWorker(n) ? '' : ' (não recebe pods comuns)'}\nCPU: reservado ${fmtPct(ry)}${uy != null ? `, uso ${fmtPct(uy)}` : ''} de ${formatCores(n.cpu.allocatable)}\nMemória: reservado ${fmtPct(rx)}${ux != null ? `, uso ${fmtPct(ux)}` : ''} de ${formatBytes(n.memory.allocatable)}\nPods: ${n.pods.count}/${n.pods.allocatable}${n.pressures.length ? `\nPressão: ${n.pressures.join(', ')}` : ''}`}
-              </title>
-              {metrics && ux != null && uy != null && (
-                <>
-                  <line x1={x(rx)} y1={y(ry)} x2={x(ux)} y2={y(uy)} className="gap" />
-                  <circle cx={x(ux)} cy={y(uy)} r={4} className="use" />
-                </>
-              )}
-              <circle cx={x(rx)} cy={y(ry)} r={size} className="req" />
-              {labelY.get(n.name)! - (y(ry) + 4) > 0 && (
-                <line x1={x(rx) + size} y1={y(ry)} x2={x(rx) + 16} y2={labelY.get(n.name)! - 4} className="leader" />
-              )}
-              <text x={x(rx) + 17 + (labelY.get(n.name)! - (y(ry) + 4) > 0 ? 0 : size - 14)} y={labelY.get(n.name)} className="node-label">
-                {short(n.name)}
-              </text>
+      <div className="bub-stage">
+        <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Bolhas de capacidade dos nós">
+          {zone(0, 70, 0, 70, 'calm')}
+          {zone(70, 110, 0, 110, 'warm')}
+          {zone(0, 70, 70, 110, 'warm')}
+          {zone(85, 110, 85, 110, 'hot')}
+          {ticksOf(topX).map((t) => (
+            <g key={'x' + t}>
+              <line x1={x(t)} x2={x(t)} y1={y(0)} y2={y(topY)} className="grid" />
+              <text x={x(t)} y={H - P.b + 14} textAnchor="middle" className="tick">{t}%</text>
             </g>
-          )
-        })}
-      </svg>
+          ))}
+          {ticksOf(topY).map((t) => (
+            <g key={'y' + t}>
+              <line x1={x(0)} x2={x(topX)} y1={y(t)} y2={y(t)} className="grid" />
+              <text x={P.l - 6} y={y(t) + 4} textAnchor="end" className="tick">{t}%</text>
+            </g>
+          ))}
+          {topX >= 100 && <line x1={x(100)} x2={x(100)} y1={y(0)} y2={y(topY)} className="cap-line" />}
+          {topY >= 100 && <line x1={x(0)} x2={x(topX)} y1={y(100)} y2={y(100)} className="cap-line" />}
+          <text x={(W + P.l) / 2} y={H - 4} textAnchor="middle" className="axis">
+            <tspan className="ax-mem">■</tspan> memória {mode === 'uso' ? 'em uso' : 'reservada'}
+          </text>
+          <text transform={`translate(12 ${(H - P.b + P.t) / 2}) rotate(-90)`} textAnchor="middle" className="axis">
+            CPU {mode === 'uso' ? 'em uso' : 'reservada'}
+          </text>
+          {pts.map((p) => {
+            const d = disp.get(p.n.name)!
+            return Math.hypot(d.x - x(p.at.x), d.y - y(p.at.y)) > 3 ? (
+              <g key={'pin' + p.n.name} className="pin">
+                <line x1={x(p.at.x)} y1={y(p.at.y)} x2={d.x} y2={d.y} />
+                <circle cx={x(p.at.x)} cy={y(p.at.y)} r={2} />
+              </g>
+            ) : null
+          })}
+          {[...pts]
+            .sort((a, b) => radius(b.n) - radius(a.n))
+            .map((p) => (
+              <g
+                key={p.n.name}
+                className={`bubble ${p.level} ${isWorker(p.n) ? '' : 'system'} ${hover && hover !== p.n.name ? 'dim' : ''}`}
+                style={{ transform: `translate(${disp.get(p.n.name)!.x}px, ${disp.get(p.n.name)!.y}px)` }}
+                onMouseEnter={() => setHover(p.n.name)}
+                onMouseLeave={() => setHover(undefined)}
+              >
+                <circle r={radius(p.n)} className="halo" />
+                <circle r={radius(p.n)} className="body" />
+                <text y="4" textAnchor="middle" className="tag">{tag(p.n.name)}</text>
+              </g>
+            ))}
+        </svg>
+        {hov && (
+          <div
+            className="bub-card"
+            style={{
+              left: `${(disp.get(hov.n.name)!.x / W) * 100}%`,
+              top: `${(disp.get(hov.n.name)!.y / H) * 100}%`,
+              transform: `translate(-50%, ${disp.get(hov.n.name)!.y > H / 2 ? 'calc(-100% - 24px)' : '24px'})`
+            }}
+          >
+            <b>{hov.n.name}</b>
+            <div><Icon name="cpu" size={12} /> CPU {hov.use ? `uso ${fmtPct(hov.use.y)} · ` : ''}reserva {fmtPct(hov.res.y)} <span className="muted">de {formatCores(hov.n.cpu.allocatable)}</span></div>
+            <div><Icon name="memory" size={12} /> RAM {hov.use ? `uso ${fmtPct(hov.use.x)} · ` : ''}reserva {fmtPct(hov.res.x)} <span className="muted">de {formatBytes(hov.n.memory.allocatable)}</span></div>
+            <div><Icon name="workloads" size={12} /> {hov.n.pods.count}/{hov.n.pods.allocatable} pods</div>
+            {hov.n.pressures.length > 0 && <div className="error">{hov.n.pressures.join(', ')}</div>}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
