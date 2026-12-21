@@ -2,6 +2,11 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.4.1 — 21/12/2026
+
+- Instaladores para Windows (.exe), macOS (.dmg para Apple Silicon e Intel) e Linux (.AppImage e .deb), gerados pelo GitHub Actions a cada versão.
+- O código público agora compila: o arquivo src/main/kubeconfig.ts estava fora do repositório por causa de uma regra do .gitignore (kubeconfigs reais continuam bloqueados).
+
 ## 0.4.0 — 21/12/2026
 
 - Nova Visão geral: faixa de status, cartões de saúde, CPU, memória e pods com anéis e minigráficos, matriz de nós (control-plane e workers), uso na última hora (amostrado pelo app a cada 30 s), resumo de workloads e tabela de alertas e eventos com filtro por severidade, busca e ordenação.

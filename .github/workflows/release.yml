@@ -1,0 +1,85 @@
+# Gera os instaladores do K8sVision para Windows, macOS e Linux a cada tag vX.Y.Z
+# e publica todos na release da tag, no repositório onde o workflow roda.
+name: Instaladores
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag já existente (ex.: v0.4.1)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            script: dist:win
+          - os: macos-latest      # Apple Silicon
+            script: dist:mac
+            args: --arm64
+          - os: macos-13          # Intel
+            script: dist:mac
+            args: --x64
+          - os: ubuntu-latest
+            script: dist:linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # Cada sistema instala as próprias dependências nativas (node-pty).
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run ${{ matrix.script }} -- ${{ matrix.args }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: k8svision-${{ matrix.os }}
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.AppImage
+            release/*.deb
+            release/*.blockmap
+            release/latest.yml
+            release/latest-linux.yml
+          if-no-files-found: ignore
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Notas da versão (do CHANGELOG)
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          V="${TAG#v}"
+          awk -v v="$V" '$0 ~ "^## "v" " {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
+          printf '\n**Instalação:** Windows: K8sVision-Setup-%s.exe · macOS: o .dmg do seu processador (arm64 para Apple Silicon, x64 para Intel) · Linux: o .AppImage ou o .deb.\n\nOs instaladores não têm assinatura digital. No Windows, clique em Mais informações > Executar assim mesmo. No macOS, se aparecer que o app está danificado, rode `xattr -cr /Applications/K8sVision.app`.\n' "$V" >> notes.md
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: K8sVision ${{ env.TAG }}
+          body_path: notes.md
+          files: dist/*
+          fail_on_unmatched_files: true
