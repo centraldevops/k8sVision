@@ -1,7 +1,7 @@
 {
   "name": "kubora",
   "productName": "K8sVision",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "IDE desktop para gerenciar clusters Kubernetes",
   "type": "module",
   "main": "out/main/index.js",

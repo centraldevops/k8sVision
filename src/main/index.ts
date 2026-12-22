@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { basename, delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { KubeApi, ResourceRef } from '@shared/api'
+import { inspectNodeMemory } from './nodemem'
 import { errorMessage, KubeManager } from './kube'
 import { HelmManager } from './helm'
 import { StreamManager } from './streams'
@@ -177,6 +178,11 @@ function registerIpc(): void {
 
   handle('exec:start', (e, opts: Parameters<KubeApi['startExec']>[0]) => streams.startExec(e.sender, opts))
   handle('exec:stop', (_e, id: string) => streams.stopExec(id))
+  handle('node:inspectMemory', (_e, node: string, image: string) => {
+    if (!/^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/.test(String(node))) throw new Error('Nome de nó inválido')
+    if (!/^[\w.\-/:@]+$/.test(String(image))) throw new Error('Imagem inválida')
+    return inspectNodeMemory(kube.kc, node, image)
+  })
   handle('exec:nodeShell', (e, opts: Parameters<KubeApi['startNodeShell']>[0]) => streams.startNodeShell(e.sender, opts))
   ipcMain.on('exec:write', (_e, id: string, data: string) => streams.writeExec(id, data))
   ipcMain.on('exec:resize', (_e, id: string, cols: number, rows: number) => streams.resizeExec(id, cols, rows))

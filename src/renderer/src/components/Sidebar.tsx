@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { ContextInfo, KubeconfigSourceInfo } from '@shared/api'
 import { GROUPS, type ResourceKind } from '@shared/resources'
 import { Icon, Logo, groupIcon, type IconName } from './icons'
@@ -16,6 +16,20 @@ function avatarColor(name: string): string {
   let h = 0
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360
   return `hsl(${h} 45% 34%)`
+}
+
+const ORDER_KEY = 'k8svision.clusterOrder'
+const COLOR_KEY = 'k8svision.clusterColors'
+/** Cores prontas para o cartão do cluster; "Personalizada" abre o seletor do sistema. */
+const SWATCHES = ['#2563eb', '#0d9488', '#16a34a', '#ca8a04', '#ea580c', '#dc2626', '#db2777', '#9333ea', '#475569']
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) ?? 'null')
+    return v ?? fallback
+  } catch {
+    return fallback
+  }
 }
 
 function hostOf(server?: string): string {
@@ -218,6 +232,66 @@ export function Sidebar(props: Props) {
     return group(g, groupIcon(g), children, g.startsWith('CRD · ') ? g.slice(6) : g)
   }
 
+  // Ordem e cor de cada cluster, escolhidas pelo usuário e guardadas neste computador.
+  const [order, setOrder] = useState<string[]>(() => readJson<string[]>(ORDER_KEY, []))
+  const [colors, setColors] = useState<Record<string, string>>(() => readJson<Record<string, string>>(COLOR_KEY, {}))
+  const [dragId, setDragId] = useState<string>()
+  const [dropAt, setDropAt] = useState<{ id: string; after: boolean }>()
+  const ordered = (() => {
+    const all = sources.flatMap((s) => contexts.filter((c) => c.sourceId === s.id).map((c) => ({ c, s })))
+    const rank = new Map(order.map((id, i) => [id, i]))
+    // Clusters novos (sem posição salva) ficam no fim, na ordem em que chegaram.
+    return all.map((x, i) => ({ ...x, r: rank.get(x.c.id) ?? order.length + i })).sort((a, b) => a.r - b.r)
+  })()
+  const q = clusterFilter.trim().toLowerCase()
+  const visible = q ? ordered.filter(({ c, s }) => `${c.name} ${c.server ?? ''} ${s.label}`.toLowerCase().includes(q)) : ordered
+  const saveOrder = (ids: string[]) => {
+    setOrder(ids)
+    localStorage.setItem(ORDER_KEY, JSON.stringify(ids))
+  }
+  const move = (id: string, target: string, after: boolean) => {
+    const ids = ordered.map((x) => x.c.id).filter((x) => x !== id)
+    const at = ids.indexOf(target)
+    if (at < 0) return
+    ids.splice(after ? at + 1 : at, 0, id)
+    saveOrder(ids)
+  }
+  const step = (id: string, delta: number) => {
+    const ids = ordered.map((x) => x.c.id)
+    const i = ids.indexOf(id)
+    const j = i + delta
+    if (i < 0 || j < 0 || j >= ids.length) return
+    ;[ids[i], ids[j]] = [ids[j], ids[i]]
+    saveOrder(ids)
+  }
+  const setColor = (id: string, color: string | undefined) => {
+    const next = { ...colors }
+    if (color) next[id] = color
+    else delete next[id]
+    setColors(next)
+    localStorage.setItem(COLOR_KEY, JSON.stringify(next))
+  }
+  const sourceOptions = (s: KubeconfigSourceInfo) =>
+    s.removable && (
+      <Menu trigger="⋯" title={`Opções de "${s.label}"`}>
+        {(close) => (
+          <>
+            <div className="menu-note">
+              {s.label} · {KIND_LABEL[s.kind]}
+            </div>
+            {s.kind === 'imported' && (
+              <button role="menuitem" onClick={() => (close(), onRenameSource(s))}>
+                Renomear
+              </button>
+            )}
+            <button role="menuitem" className="danger" onClick={() => (close(), onRemoveSource(s))}>
+              Remover do K8sVision
+            </button>
+          </>
+        )}
+      </Menu>
+    )
+
   const navMenu = (
     <nav className="cluster-nav" aria-label="Menu do cluster">
       {topItem({ type: 'overview' }, 'overview', 'Visão geral')}
@@ -276,72 +350,117 @@ export function Sidebar(props: Props) {
         )}
         <div className="clusters-list" ref={clustersRef}>
           {sources.length === 0 && <div className="muted small pad-x">Nenhum kubeconfig. Use o + para adicionar.</div>}
-          {sources.map((s) => {
-            const q = clusterFilter.trim().toLowerCase()
-            const items = contexts.filter(
-              (c) => c.sourceId === s.id && (!q || `${c.name} ${c.server ?? ''} ${s.label}`.toLowerCase().includes(q))
-            )
-            if (q && items.length === 0) return null
-            // Sem cabeçalho de grupo: só os cartões. As opções do kubeconfig ficam no "⋯" de cada cartão.
-            const options = s.removable && (
-              <Menu trigger="⋯" title={`Opções de "${s.label}"`}>
-                {(close) => (
-                  <>
-                    <div className="menu-note">
-                      {s.label} · {KIND_LABEL[s.kind]}
-                    </div>
-                    {s.kind === 'imported' && (
-                      <button role="menuitem" onClick={() => (close(), onRenameSource(s))}>
-                        Renomear
-                      </button>
-                    )}
-                    <button role="menuitem" className="danger" onClick={() => (close(), onRemoveSource(s))}>
-                      Remover do K8sVision
-                    </button>
-                  </>
-                )}
-              </Menu>
-            )
+          {sources
+            .filter((s) => s.error)
+            .map((s) => (
+              <div key={s.id} className="source-error small" title={s.path}>
+                <span>
+                  {s.label}: não foi possível ler ({s.error})
+                </span>
+                {sourceOptions(s)}
+              </div>
+            ))}
+          {visible.map(({ c, s }) => {
+            const on = c.id === current
+            const expanded = on && navOpen
+            const color = colors[c.id]
             return (
-              <div key={s.id} className="source">
-                {s.error && (
-                  <div className="source-error small" title={s.path}>
-                    <span>
-                      {s.label}: não foi possível ler ({s.error})
+              <div
+                key={c.id}
+                className={`cluster-block ${dragId === c.id ? 'dragging' : ''} ${dropAt?.id === c.id ? `drop-${dropAt.after ? 'after' : 'before'}` : ''}`}
+                onDragOver={(e) => {
+                  if (!dragId || dragId === c.id) return
+                  e.preventDefault()
+                  e.dataTransfer.dropEffect = 'move'
+                  const r = e.currentTarget.getBoundingClientRect()
+                  const after = e.clientY > r.top + Math.min(r.height, 44) / 2
+                  if (dropAt?.id !== c.id || dropAt.after !== after) setDropAt({ id: c.id, after })
+                }}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  if (dragId && dropAt) move(dragId, dropAt.id, dropAt.after)
+                  setDragId(undefined)
+                  setDropAt(undefined)
+                }}
+              >
+                <div
+                  className={`cluster-card ${on ? 'active' : ''} ${color ? 'tinted' : ''}`}
+                  data-current={on || undefined}
+                  style={color ? ({ '--flag': color } as CSSProperties) : undefined}
+                  draggable={!clusterFilter.trim()}
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = 'move'
+                    e.dataTransfer.setData('text/plain', c.id)
+                    setDragId(c.id)
+                  }}
+                  onDragEnd={() => (setDragId(undefined), setDropAt(undefined))}
+                >
+                  <button
+                    className="cluster-main"
+                    title={`${c.name}\n${c.server ?? ''}\nKubeconfig: ${s.label}\nArraste para mudar a ordem`}
+                    aria-expanded={on ? expanded : undefined}
+                    onClick={() => (on ? setNavOpen(!navOpen) : onContext(c.id))}
+                  >
+                    <span className={`chev ${expanded ? 'open' : ''}`} aria-hidden="true">
+                      ›
                     </span>
-                    {options}
-                  </div>
-                )}
-                {items.map((c) => {
-                  const on = c.id === current
-                  const expanded = on && navOpen
-                  return (
-                    <div key={c.id} className="cluster-block">
-                      <div className={`cluster-card ${on ? 'active' : ''}`} data-current={on || undefined}>
-                        <button
-                          className="cluster-main"
-                          title={`${c.name}\n${c.server ?? ''}\nKubeconfig: ${s.label}`}
-                          aria-expanded={on ? expanded : undefined}
-                          onClick={() => (on ? setNavOpen(!navOpen) : onContext(c.id))}
-                        >
-                          <span className={`chev ${expanded ? 'open' : ''}`} aria-hidden="true">
-                            ›
-                          </span>
-                          <span className="avatar" style={{ background: avatarColor(c.name) }}>
-                            {initials(c.name)}
-                            <span className={`status ${on ? 'on' : ''}`} />
-                          </span>
-                          <span className="cluster-text">
-                            <span className="cluster-name">{c.name}</span>
-                            <span className="cluster-sub">{on ? 'Conectado' : hostOf(c.server) || 'Clique para conectar'}</span>
-                          </span>
+                    <span className="avatar" style={{ background: color ?? avatarColor(c.name) }}>
+                      {initials(c.name)}
+                      <span className={`status ${on ? 'on' : ''}`} />
+                    </span>
+                    <span className="cluster-text">
+                      <span className="cluster-name">{c.name}</span>
+                      <span className="cluster-sub">{on ? 'Conectado' : hostOf(c.server) || 'Clique para conectar'}</span>
+                    </span>
+                  </button>
+                  <Menu trigger="⋯" title={`Opções de "${c.name}"`}>
+                    {(close) => (
+                      <>
+                        <div className="menu-note">
+                          {c.name} · {s.label} ({KIND_LABEL[s.kind]})
+                        </div>
+                        <div className="menu-label">Cor</div>
+                        <div className="swatches">
+                          {SWATCHES.map((sw) => (
+                            <button
+                              key={sw}
+                              className={`swatch ${color === sw ? 'on' : ''}`}
+                              style={{ background: sw }}
+                              title={sw}
+                              aria-label={`Cor ${sw}`}
+                              onClick={() => setColor(c.id, sw)}
+                            />
+                          ))}
+                          <label className="swatch custom" title="Escolher outra cor">
+                            <input type="color" value={color ?? '#2bb3a3'} onChange={(e) => setColor(c.id, e.target.value)} />
+                          </label>
+                        </div>
+                        {color && (
+                          <button role="menuitem" onClick={() => setColor(c.id, undefined)}>
+                            <span className="menu-ico">↺</span> Cor automática
+                          </button>
+                        )}
+                        <button role="menuitem" disabled={ordered[0]?.c.id === c.id} onClick={() => step(c.id, -1)}>
+                          <span className="menu-ico">↑</span> Mover para cima
                         </button>
-                        {options}
-                      </div>
-                      {expanded && navMenu}
-                    </div>
-                  )
-                })}
+                        <button role="menuitem" disabled={ordered[ordered.length - 1]?.c.id === c.id} onClick={() => step(c.id, 1)}>
+                          <span className="menu-ico">↓</span> Mover para baixo
+                        </button>
+                        {s.removable && s.kind === 'imported' && (
+                          <button role="menuitem" onClick={() => (close(), onRenameSource(s))}>
+                            <span className="menu-ico">✎</span> Renomear kubeconfig
+                          </button>
+                        )}
+                        {s.removable && (
+                          <button role="menuitem" className="danger" onClick={() => (close(), onRemoveSource(s))}>
+                            <span className="menu-ico">✕</span> Remover kubeconfig do K8sVision
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </Menu>
+                </div>
+                {expanded && navMenu}
               </div>
             )
           })}

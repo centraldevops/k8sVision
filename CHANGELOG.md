@@ -2,6 +2,12 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.4.3 — 22/12/2026
+
+- Nós: o detalhe do nó mostra os pods que mais consomem CPU ou memória, com a parte do uso do nó que fica fora dos pods.
+- Nós: análise sob demanda da memória do servidor (processos, cache de arquivos, kernel, serviços), lida por um pod temporário que pede confirmação antes de ser criado.
+- Barra lateral: arraste os clusters para mudar a ordem e escolha a cor de cada um no menu ⋯. A ordem e as cores ficam salvas.
+
 ## 0.4.2 — 22/12/2026
 
 - Secrets: cada chave tem um campo de texto com um ícone de olho. Aberto, mostra o valor e permite editar; fechado, mostra o valor em base64. O Salvar pede confirmação e grava só as chaves alteradas. Valores binários aparecem só em base64.

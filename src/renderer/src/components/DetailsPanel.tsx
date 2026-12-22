@@ -6,7 +6,7 @@ import { Icon, type IconName } from './icons'
 import { useDialog } from './Dialog'
 import { LogsView } from './LogsView'
 import { ShellView } from './ShellView'
-import { NodePods, NodeShellView } from './NodeViews'
+import { NodePods, NodeShellView, NodeTopPods } from './NodeViews'
 import { YamlEditor } from './YamlEditor'
 
 type Tab = 'resumo' | 'yaml' | 'eventos' | 'logs' | 'shell' | 'pods' | 'node-shell' | 'portforward'
@@ -157,6 +157,7 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod }: Pr
           <Summary
             obj={obj}
             kind={kind}
+            onOpenPod={onOpenPod}
             onSaved={async () => {
               onChanged()
               setObj(await kube().get(ref))
@@ -189,11 +190,12 @@ function KeyValues({ data }: { data?: Record<string, string> }) {
   )
 }
 
-function Summary({ obj, kind, onSaved }: { obj: KubeObject; kind: ResourceKind; onSaved(): void }) {
+function Summary({ obj, kind, onSaved, onOpenPod }: { obj: KubeObject; kind: ResourceKind; onSaved(): void; onOpenPod?(pod: KubeObject): void }) {
   const ref: ResourceRef = { apiVersion: kind.apiVersion, kind: kind.kind, name: obj.metadata.name, namespace: obj.metadata.namespace }
   const m = obj.metadata
   return (
     <div className="summary">
+      {kind.kind === 'Node' && <NodeTopPods node={obj} onOpenPod={onOpenPod} />}
       <dl>
         <dt>Criado</dt>
         <dd>

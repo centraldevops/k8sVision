@@ -222,6 +222,15 @@ export interface PodMetric {
   containers?: { name: string; cpu: number; memory: number }[]
 }
 
+/** Memória de um nó lida no próprio host (pod temporário): meminfo em bytes, processos e cgroups. */
+export interface NodeMemoryReport {
+  at: number
+  meminfo: Record<string, number>
+  processes: { pid: number; name: string; rss: number }[]
+  byName: { name: string; rss: number; count: number }[]
+  cgroups: { path: string; bytes: number }[]
+}
+
 export interface PortForwardInfo {
   id: string
   namespace: string
@@ -341,6 +350,8 @@ export interface KubeApi {
   /** Isola o nó e remove os pods dele (exceto DaemonSets e pods estáticos). */
   drain(node: string): Promise<{ evicted: number; skipped: number; failed: string[] }>
   nodeMetrics(): Promise<{ name: string; cpu: number; memory: number }[]>
+  /** Cria um pod temporário e privilegiado no nó para ler a memória do host, e o apaga em seguida. */
+  inspectNodeMemory(node: string, image: string): Promise<NodeMemoryReport>
   eventsFor(ref: ResourceRef): Promise<KubeObject[]>
   // Painel
   overview(): Promise<ClusterOverview>

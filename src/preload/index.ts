@@ -34,6 +34,7 @@ const api: KubeApi = {
   cordon: (node, value) => ipcRenderer.invoke('res:cordon', node, value),
   drain: (node) => ipcRenderer.invoke('res:drain', node),
   nodeMetrics: () => ipcRenderer.invoke('cluster:nodeMetrics'),
+  inspectNodeMemory: (node, image) => ipcRenderer.invoke('node:inspectMemory', node, image),
   eventsFor: (ref) => ipcRenderer.invoke('res:events', ref),
 
   overview: () => ipcRenderer.invoke('cluster:overview'),
