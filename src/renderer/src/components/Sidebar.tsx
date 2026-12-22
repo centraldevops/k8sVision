@@ -66,7 +66,10 @@ function Menu({ trigger, title, children }: { trigger: ReactNode; title: string;
     if (!v) return setPos(null)
     // Posição fixa: o menu não é cortado pela barra lateral nem pela lista com rolagem.
     const r = ref.current!.getBoundingClientRect()
-    setPos({ top: r.bottom + 4, left: Math.max(8, Math.min(r.left, window.innerWidth - 300)) })
+    setPos({
+      top: r.bottom + 4,
+      left: Math.max(8, Math.min(r.left, window.innerWidth - 300))
+    })
   }
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -95,7 +98,20 @@ function Menu({ trigger, title, children }: { trigger: ReactNode; title: string;
 }
 
 export function Sidebar(props: Props) {
-  const { contexts, sources, current, onContext, onAddPaste, onAddFile, onImportLens, onRemoveSource, onRenameSource, kinds, view, onView } = props
+  const {
+    contexts,
+    sources,
+    current,
+    onContext,
+    onAddPaste,
+    onAddFile,
+    onImportLens,
+    onRemoveSource,
+    onRenameSource,
+    kinds,
+    view,
+    onView
+  } = props
   // Grupos vindos dos CRDs do cluster (ex.: "CRD · cert-manager.io"), depois dos grupos fixos.
   const crdGroups = [...new Set(kinds.map((k) => k.group))]
     .filter((g) => !(GROUPS as readonly string[]).includes(g) && g !== 'Cluster')
@@ -124,6 +140,10 @@ export function Sidebar(props: Props) {
     v.type === view.type &&
     (v.type !== 'resource' || (view.type === 'resource' && view.kind.id === v.kind.id)) &&
     (v.type !== 'security' || (view.type === 'security' && view.tab === v.tab))
+
+  // O menu do cluster abre logo abaixo do cartão do cluster conectado; clicar no cartão recolhe/expande.
+  const [navOpen, setNavOpen] = useState(true)
+  useEffect(() => setNavOpen(true), [current])
 
   const topItem = (v: View, icon: IconName, label: string, key?: string) => (
     <button key={key} className={`nav-item top ${active(v) ? 'active' : ''}`} onClick={() => onView(v)}>
@@ -159,7 +179,12 @@ export function Sidebar(props: Props) {
     const children: ReactNode[] = []
     let sub: string | undefined
     for (const k of items) {
-      if (k.subgroup && k.subgroup !== sub) children.push(<div key={`sub:${k.subgroup}`} className="nav-subtitle">{k.subgroup}</div>)
+      if (k.subgroup && k.subgroup !== sub)
+        children.push(
+          <div key={`sub:${k.subgroup}`} className="nav-subtitle">
+            {k.subgroup}
+          </div>
+        )
       sub = k.subgroup
       children.push(subItem(k.id, { type: 'resource', kind: k }, k.label))
     }
@@ -170,7 +195,11 @@ export function Sidebar(props: Props) {
         const collapsed = isCollapsed(cg)
         children.push(
           <div key={cg} className="nav-nested">
-            <button className="nav-item sub nav-nested-title" aria-expanded={!collapsed} onClick={() => setToggled({ ...toggled, [cg]: !collapsed })}>
+            <button
+              className="nav-item sub nav-nested-title"
+              aria-expanded={!collapsed}
+              onClick={() => setToggled({ ...toggled, [cg]: !collapsed })}
+            >
               <span className="ellipsis">{cg.replace(/^CRD · /, '')}</span>
               <span className={`chev ${collapsed ? '' : 'open'}`}>›</span>
             </button>
@@ -188,6 +217,27 @@ export function Sidebar(props: Props) {
     }
     return group(g, groupIcon(g), children, g.startsWith('CRD · ') ? g.slice(6) : g)
   }
+
+  const navMenu = (
+    <nav className="cluster-nav" aria-label="Menu do cluster">
+      {topItem({ type: 'overview' }, 'overview', 'Visão geral')}
+      {topItem({ type: 'apps' }, 'apps', 'Aplicações')}
+      {kindItem('nodes', 'nodes')}
+      {['Workloads', 'Configuração', 'Autoscaling', 'Rede', 'Armazenamento'].map(resourceGroup)}
+      {kindItem('namespaces', 'namespaces')}
+      {kindItem('events', 'events')}
+      {group('Helm', 'helm', [
+        subItem('helm-releases', { type: 'helm-releases' }, 'Releases'),
+        subItem('helm-charts', { type: 'helm-charts' }, 'Charts')
+      ])}
+      {['Controle de acesso', 'Recursos personalizados'].map(resourceGroup)}
+      {group(
+        'Segurança',
+        'shield',
+        SECURITY_TABS.map((t) => subItem(`sec-${t.id}`, { type: 'security', tab: t.id }, t.label))
+      )}
+    </nav>
+  )
 
   return (
     <aside className="sidebar">
@@ -264,23 +314,31 @@ export function Sidebar(props: Props) {
                 )}
                 {items.map((c) => {
                   const on = c.id === current
+                  const expanded = on && navOpen
                   return (
-                    <div key={c.id} className={`cluster-card ${on ? 'active' : ''}`} data-current={on || undefined}>
-                      <button
-                        className="cluster-main"
-                        title={`${c.name}\n${c.server ?? ''}\nKubeconfig: ${s.label}`}
-                        onClick={() => !on && onContext(c.id)}
-                      >
-                        <span className="avatar" style={{ background: avatarColor(c.name) }}>
-                          {initials(c.name)}
-                          <span className={`status ${on ? 'on' : ''}`} />
-                        </span>
-                        <span className="cluster-text">
-                          <span className="cluster-name">{c.name}</span>
-                          <span className="cluster-sub">{on ? 'Conectado' : hostOf(c.server) || 'Clique para conectar'}</span>
-                        </span>
-                      </button>
-                      {options}
+                    <div key={c.id} className="cluster-block">
+                      <div className={`cluster-card ${on ? 'active' : ''}`} data-current={on || undefined}>
+                        <button
+                          className="cluster-main"
+                          title={`${c.name}\n${c.server ?? ''}\nKubeconfig: ${s.label}`}
+                          aria-expanded={on ? expanded : undefined}
+                          onClick={() => (on ? setNavOpen(!navOpen) : onContext(c.id))}
+                        >
+                          <span className={`chev ${expanded ? 'open' : ''}`} aria-hidden="true">
+                            ›
+                          </span>
+                          <span className="avatar" style={{ background: avatarColor(c.name) }}>
+                            {initials(c.name)}
+                            <span className={`status ${on ? 'on' : ''}`} />
+                          </span>
+                          <span className="cluster-text">
+                            <span className="cluster-name">{c.name}</span>
+                            <span className="cluster-sub">{on ? 'Conectado' : hostOf(c.server) || 'Clique para conectar'}</span>
+                          </span>
+                        </button>
+                        {options}
+                      </div>
+                      {expanded && navMenu}
                     </div>
                   )
                 })}
@@ -289,24 +347,6 @@ export function Sidebar(props: Props) {
           })}
         </div>
       </div>
-      <nav>
-        {topItem({ type: 'overview' }, 'overview', 'Visão geral')}
-        {topItem({ type: 'apps' }, 'apps', 'Aplicações')}
-        {kindItem('nodes', 'nodes')}
-        {['Workloads', 'Configuração', 'Autoscaling', 'Rede', 'Armazenamento'].map(resourceGroup)}
-        {kindItem('namespaces', 'namespaces')}
-        {kindItem('events', 'events')}
-        {group('Helm', 'helm', [
-          subItem('helm-releases', { type: 'helm-releases' }, 'Releases'),
-          subItem('helm-charts', { type: 'helm-charts' }, 'Charts')
-        ])}
-        {['Controle de acesso', 'Recursos personalizados'].map(resourceGroup)}
-        {group(
-          'Segurança',
-          'shield',
-          SECURITY_TABS.map((t) => subItem(`sec-${t.id}`, { type: 'security', tab: t.id }, t.label))
-        )}
-      </nav>
       <div className="sidebar-foot">{topItem({ type: 'settings' }, 'settings', 'Preferências')}</div>
     </aside>
   )

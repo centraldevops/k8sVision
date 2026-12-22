@@ -5,6 +5,9 @@
 import type { ReactNode } from 'react'
 
 export type IconName =
+  | 'pencil'
+  | 'eye'
+  | 'eye-off'
   | 'overview'
   | 'nodes'
   | 'workloads'
@@ -68,6 +71,24 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M4 7h16M9.5 7V4.5h5V7" />
       <path d="M6 7l1 13h10l1-13" />
       <path d="M10 11v5.5M14 11v5.5" />
+    </>
+  ),
+  pencil: (
+    <>
+      <path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 013 3L8 18.5 4 20z" />
+      <path d="M13.5 7l3 3" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z" />
+      <circle cx="12" cy="12" r="2.75" />
+    </>
+  ),
+  'eye-off': (
+    <>
+      <path d="M6.2 7.4C3.9 9 2.5 12 2.5 12s3.5 6.5 9.5 6.5c1.9 0 3.5-.6 4.9-1.5M10 5.7c.6-.1 1.3-.2 2-.2 6 0 9.5 6.5 9.5 6.5s-.8 1.5-2.3 3.1" />
+      <path d="M3.5 3.5l17 17" />
     </>
   ),
   // Abas do painel de detalhes.

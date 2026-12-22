@@ -759,3 +759,23 @@ button.icon-btn { display: inline-flex; align-items: center; justify-content: ce
 .pf-on { display: flex; align-items: center; gap: 6px; }
 .dot-on { width: 8px; height: 8px; border-radius: 50%; background: #31c48d; box-shadow: 0 0 6px #31c48d; }
 .jvm-head { display: flex; flex-wrap: wrap; gap: 6px; } .jvm-kpis b.warn { color: #e3a008; } .jvm-kpis b.error { color: #f05252; } .jvm-gc { width: 100%; } .jvm-gc .num { text-align: right; }
+
+/* Dados de Secret: campo por chave com olho para alternar entre valor e base64 */
+.secret-data { display: flex; flex-direction: column; gap: 10px; }
+.secret-row { display: flex; flex-direction: column; gap: 4px; }
+.secret-key { display: flex; align-items: center; gap: 8px; }
+.secret-key strong { font-weight: 600; word-break: break-all; }
+.secret-key .icon-btn { margin-left: auto; display: inline-flex; align-items: center; padding: 3px 6px; }
+.secret-dirty { font-size: 11px; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 0 6px; }
+.secret-value { width: 100%; box-sizing: border-box; resize: vertical; min-height: 30px; padding: 6px 8px; background: var(--bg-3); border: 1px solid var(--line); border-radius: 6px; color: inherit; font-family: var(--mono, ui-monospace, Consolas, monospace); }
+.secret-value:focus { outline: none; border-color: var(--accent); }
+.secret-value.encoded { color: var(--muted); word-break: break-all; }
+.secret-actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 10px; }
+
+/* Menu de cada cluster aberto logo abaixo do próprio cartão, como uma árvore */
+.sidebar .clusters { flex: 1; max-height: none; border-bottom: none; }
+.sidebar .clusters-list { flex: 1; min-height: 0; }
+.cluster-main .chev { color: var(--muted); width: 10px; flex: none; font-size: 14px; line-height: 1; transition: transform .15s; }
+.cluster-main .chev.open { transform: rotate(90deg); color: var(--accent); }
+.sidebar nav.cluster-nav { overflow: visible; flex: none; margin: 2px 0 8px 17px; padding: 2px 0 2px 6px; border-left: 1px solid var(--line); }
+.sidebar-foot { border-top: 1px solid var(--line); }

@@ -2,6 +2,12 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.4.2 — 22/12/2026
+
+- Secrets: cada chave tem um campo de texto com um ícone de olho. Aberto, mostra o valor e permite editar; fechado, mostra o valor em base64. O Salvar pede confirmação e grava só as chaves alteradas. Valores binários aparecem só em base64.
+- A aba de edição do YAML agora tem o ícone de lápis e a descrição "Editar", em todos os tipos de recurso.
+- Barra lateral: o menu do cluster (Visão geral, Nodes, Workloads, Rede…) abre logo abaixo do cluster conectado, e clicar nele recolhe ou expande o menu.
+
 ## 0.4.1 — 21/12/2026
 
 - Instaladores para Windows (.exe), macOS (.dmg para Apple Silicon e Intel) e Linux (.AppImage e .deb), gerados pelo GitHub Actions a cada versão.

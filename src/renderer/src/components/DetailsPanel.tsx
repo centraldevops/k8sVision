@@ -71,7 +71,7 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod }: Pr
 
   const tabs: [Tab, string, IconName][] = [
     ['resumo', 'Resumo', 'info'],
-    ['yaml', 'YAML', 'code'],
+    ['yaml', 'Editar', 'pencil'],
     ['eventos', 'Eventos', 'bell'],
     ...(isPod ? ([['logs', 'Logs', 'logs'], ['shell', 'Shell', 'terminal']] as [Tab, string, IconName][]) : []),
     ...(isNode ? ([['pods', 'Pods', 'workloads'], ['node-shell', 'Shell do nó', 'server-terminal']] as [Tab, string, IconName][]) : []),
@@ -153,7 +153,16 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod }: Pr
         <span className="tab-label">{tabs.find(([id]) => id === tab)?.[1]}</span>
       </div>
       <div className="tab-body">
-        {tab === 'resumo' && <Summary obj={obj} kind={kind} />}
+        {tab === 'resumo' && (
+          <Summary
+            obj={obj}
+            kind={kind}
+            onSaved={async () => {
+              onChanged()
+              setObj(await kube().get(ref))
+            }}
+          />
+        )}
         {tab === 'yaml' && <YamlEditor refObj={ref} onSaved={onChanged} />}
         {tab === 'eventos' && <Events refObj={ref} />}
         {tab === 'logs' && isPod && <LogsView pod={obj} />}
@@ -180,7 +189,8 @@ function KeyValues({ data }: { data?: Record<string, string> }) {
   )
 }
 
-function Summary({ obj, kind }: { obj: KubeObject; kind: ResourceKind }) {
+function Summary({ obj, kind, onSaved }: { obj: KubeObject; kind: ResourceKind; onSaved(): void }) {
+  const ref: ResourceRef = { apiVersion: kind.apiVersion, kind: kind.kind, name: obj.metadata.name, namespace: obj.metadata.namespace }
   const m = obj.metadata
   return (
     <div className="summary">
@@ -207,7 +217,13 @@ function Summary({ obj, kind }: { obj: KubeObject; kind: ResourceKind }) {
         </dd>
       </dl>
       {kind.kind === 'Pod' && <PodContainers pod={obj} />}
-      {kind.kind === 'Secret' && <SecretData secret={obj} />}
+      {kind.kind === 'Secret' && (
+        <SecretData
+          secret={obj}
+          refObj={ref}
+          onSaved={onSaved}
+        />
+      )}
       {kind.kind === 'ConfigMap' && <ConfigMapData cm={obj} />}
       {Array.isArray(obj.status?.conditions) && (
         <>
@@ -366,32 +382,118 @@ function PodContainers({ pod }: { pod: KubeObject }) {
   )
 }
 
-function decodeBase64(v: string): string {
+/** Decodifica base64 como UTF-8; devolve null quando o conteúdo é binário (não dá para editar como texto). */
+function decodeText(v: string): string | null {
   try {
-    return new TextDecoder().decode(Uint8Array.from(atob(v), (c) => c.charCodeAt(0)))
+    return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(v), (c) => c.charCodeAt(0)))
   } catch {
-    return v
+    return null
   }
 }
 
-function SecretData({ secret }: { secret: KubeObject }) {
+function encodeBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text)
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(bin)
+}
+
+/**
+ * Dados do Secret: cada chave tem um campo de texto. Com o olho aberto o campo mostra o valor
+ * decodificado e pode ser editado; fechado, mostra o mesmo valor em base64, como fica no cluster.
+ * Os valores nunca vão para logs nem notificações.
+ */
+function SecretData({ secret, refObj, onSaved }: { secret: KubeObject; refObj: ResourceRef; onSaved(): void }) {
+  const dialog = useDialog()
+  const original = secret.data ?? {}
+  const keys = Object.keys(original)
   const [shown, setShown] = useState<Record<string, boolean>>({})
-  const entries = Object.entries<string>(secret.data ?? {})
+  const [edits, setEdits] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
+
+  // Outro Secret (ou nova versão do mesmo) descarta o que não foi salvo.
+  useEffect(() => {
+    setShown({})
+    setEdits({})
+  }, [secret.metadata.uid, secret.metadata.resourceVersion])
+
+  const changed = keys.filter((k) => edits[k] !== undefined && encodeBase64(edits[k]) !== original[k])
+
+  const save = async () => {
+    const ok = await dialog.confirm({
+      title: 'Salvar Secret',
+      message: `Gravar ${changed.length === 1 ? 'a chave ' + changed[0] : changed.length + ' chaves'} em ${secret.metadata.name}? Pods que já leram o valor só veem a mudança ao reiniciar.`,
+      confirmLabel: 'Salvar',
+    })
+    if (!ok) return
+    setSaving(true)
+    try {
+      const current = await kube().get(refObj)
+      const data = { ...(current.data ?? {}) }
+      for (const k of changed) data[k] = encodeBase64(edits[k])
+      await kube().applyYaml(JSON.stringify({ ...current, data }))
+      dialog.notify('Secret salvo')
+      onSaved()
+    } catch (err) {
+      dialog.notify(errorText(err), 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <>
       <h3>Dados</h3>
-      {entries.length === 0 && <div className="muted">Sem dados</div>}
-      {entries.map(([k, v]) => (
-        <div key={k} className="card">
-          <div className="card-title">
-            <strong>{k}</strong>
-            <button className="link" onClick={() => setShown({ ...shown, [k]: !shown[k] })}>
-              {shown[k] ? 'Ocultar' : 'Mostrar'}
+      {keys.length === 0 && <div className="muted">Sem dados</div>}
+      <div className="secret-data">
+        {keys.map((k) => {
+          const plain = edits[k] ?? decodeText(original[k])
+          const binary = plain === null
+          const open = shown[k] && !binary
+          const value = open ? plain! : edits[k] !== undefined ? encodeBase64(edits[k]) : original[k]
+          return (
+            <div key={k} className="secret-row">
+              <div className="secret-key">
+                <strong>{k}</strong>
+                {changed.includes(k) && <span className="secret-dirty">alterado</span>}
+                {binary ? (
+                  <span className="muted small">binário (só base64)</span>
+                ) : (
+                  <button
+                    className="icon-btn"
+                    title={open ? 'Mostrar em base64' : 'Mostrar e editar o valor'}
+                    aria-label={open ? 'Mostrar em base64' : 'Mostrar e editar o valor'}
+                    onClick={() => setShown({ ...shown, [k]: !open })}
+                  >
+                    <Icon name={open ? 'eye' : 'eye-off'} />
+                  </button>
+                )}
+              </div>
+              <textarea
+                className={`mono small secret-value${open ? '' : ' encoded'}`}
+                value={value}
+                readOnly={!open}
+                spellCheck={false}
+                autoComplete="off"
+                rows={Math.min(8, Math.max(1, value.split('\n').length))}
+                onChange={(e) => setEdits({ ...edits, [k]: e.target.value })}
+              />
+            </div>
+          )
+        })}
+      </div>
+      {keys.length > 0 && (
+        <div className="secret-actions">
+          {changed.length > 0 && (
+            <button className="link" disabled={saving} onClick={() => setEdits({})}>
+              Descartar
             </button>
-          </div>
-          <pre className="mono small">{shown[k] ? decodeBase64(v) : '••••••••'}</pre>
+          )}
+          <button className="primary" disabled={changed.length === 0 || saving} onClick={save}>
+            {saving ? 'Salvando…' : 'Salvar'}
+          </button>
         </div>
-      ))}
+      )}
     </>
   )
 }
