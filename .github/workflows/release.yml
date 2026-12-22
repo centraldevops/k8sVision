@@ -60,6 +60,9 @@ jobs:
 
   release:
     needs: build
+    # Publica com os instaladores que ficaram prontos, mesmo que um build falhe ou fique sem máquina
+    # (a fila de Mac Apple Silicon do GitHub às vezes cancela o job).
+    if: ${{ always() && needs.build.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
