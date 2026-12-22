@@ -25,7 +25,7 @@ jobs:
           - os: macos-latest      # Apple Silicon
             script: dist:mac
             args: --arm64
-          - os: macos-13          # Intel
+          - os: macos-15-intel    # Intel
             script: dist:mac
             args: --x64
           - os: ubuntu-latest
