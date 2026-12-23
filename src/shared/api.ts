@@ -116,6 +116,17 @@ export interface JvmSample {
 }
 
 export type Series = [number, number][]
+/** Histórico de um pod pelo Prometheus: CPU em cores, memória em bytes, rede e disco em bytes/s. */
+export interface PodHistory {
+  source: 'prometheus' | 'none'
+  detail: string
+  cpu?: Series
+  memory?: Series
+  netRx?: Series
+  netTx?: Series
+  fsRead?: Series
+  fsWrite?: Series
+}
 export interface AppMetrics {
   source: 'prometheus' | 'pod' | 'none'
   /** De onde vieram os números, para mostrar na tela. */
@@ -367,6 +378,8 @@ export interface KubeApi {
   /** Métricas da última hora de uma aplicação (Prometheus do cluster ou o próprio pod). */
   appMetrics(app: { namespace: string; name: string; kind: string; tech: Tech; pods: string[]; container: string }): Promise<AppMetrics>
   podMetrics(namespace?: string): Promise<PodMetric[]>
+  /** CPU, memória, rede e disco de um pod nas últimas horas (Prometheus do cluster). */
+  podHistory(namespace: string, pod: string, hours: number): Promise<PodHistory>
   // Logs (stream)
   startLogs(opts: { id?: string; namespace: string; pod: string; container: string; tailLines?: number; previous?: boolean; timestamps?: boolean }): Promise<string>
   stopLogs(id: string): Promise<void>

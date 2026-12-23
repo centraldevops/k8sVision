@@ -48,14 +48,23 @@ export async function inspectNodeMemory(kc: k8s.KubeConfig, node: string, image:
     }
   })
   try {
-    const deadline = Date.now() + 120_000
+    const startedAt = Date.now()
+    const deadline = startedAt + 120_000
     for (;;) {
       const pod = await core.readNamespacedPod({ namespace, name })
       const phase = pod.status?.phase
       if (phase === 'Succeeded') break
       const waiting = pod.status?.containerStatuses?.[0]?.state?.waiting
-      if (waiting && /ErrImagePull|ImagePullBackOff|InvalidImageName|CreateContainerError/.test(waiting.reason ?? '')) {
-        throw new Error(`O pod de análise não iniciou: ${waiting.reason}. Use em Shell do nó uma imagem que o cluster consiga baixar e que tenha "nsenter".`)
+      const reason = waiting?.reason ?? ''
+      // ErrImagePull pode ser passageiro (o kubelet tenta de novo); só desiste depois de 30 s ou em erros definitivos.
+      const fatal = /InvalidImageName|CreateContainerError|CreateContainerConfigError/.test(reason)
+      const pull = /ErrImagePull|ImagePullBackOff/.test(reason)
+      if (fatal || (pull && Date.now() - startedAt > 30_000)) {
+        const why = (waiting?.message ?? '').replace(/\s+/g, ' ').slice(0, 220)
+        throw new Error(
+          `O pod de análise não iniciou no nó ${node}: ${reason}${why ? ` (${why})` : ''}. ` +
+            `A imagem ${image} não pôde ser baixada nesse nó. Em Shell do nó, troque a imagem por uma do registro interno do cluster que tenha "nsenter" (alpine ou busybox espelhado).`
+        )
       }
       if (phase === 'Failed') throw new Error('O pod de análise terminou com erro (a imagem tem "nsenter"?).')
       if (Date.now() > deadline) throw new Error('A análise não terminou em 2 minutos.')

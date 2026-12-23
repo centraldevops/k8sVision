@@ -1,15 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PortForwardInfo, ResourceRef } from '@shared/api'
 import { age, type KubeObject, type ResourceKind } from '@shared/resources'
-import { errorText, formatBytes, formatCores, kube, parseCpu, parseMemory } from '../util'
+import { errorText, kube } from '../util'
 import { Icon, type IconName } from './icons'
 import { useDialog } from './Dialog'
 import { LogsView } from './LogsView'
 import { ShellView } from './ShellView'
 import { NodePods, NodeShellView, NodeTopPods } from './NodeViews'
 import { YamlEditor } from './YamlEditor'
+import { PodHeader, PodMetrics, PodOverview, type PodAction } from './PodView'
 
-type Tab = 'resumo' | 'yaml' | 'eventos' | 'logs' | 'shell' | 'pods' | 'node-shell' | 'portforward'
+type Tab = 'resumo' | 'yaml' | 'metricas' | 'eventos' | 'logs' | 'shell' | 'pods' | 'node-shell' | 'portforward'
 
 interface Props {
   kind: ResourceKind
@@ -22,15 +23,25 @@ interface Props {
 
 export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod }: Props) {
   const [tab, setTab] = useState<Tab>('resumo')
+  // Pod com mais de um contêiner: o ícone de Logs ou Shell abre a lista para escolher o contêiner.
+  const [podContainer, setPodContainer] = useState<{ logs?: string; shell?: string }>({})
+  const [picker, setPicker] = useState<{ tab: 'logs' | 'shell'; left: number; top: number } | null>(null)
   const [obj, setObj] = useState<KubeObject>(object)
   const dialog = useDialog()
-  const ref: ResourceRef = { apiVersion: kind.apiVersion, kind: kind.kind, name: object.metadata.name, namespace: object.metadata.namespace }
+  const ref: ResourceRef = {
+    apiVersion: kind.apiVersion,
+    kind: kind.kind,
+    name: object.metadata.name,
+    namespace: object.metadata.namespace
+  }
   const isPod = kind.kind === 'Pod'
   const isNode = kind.kind === 'Node'
 
   useEffect(() => {
     setObj(object)
-    if (!isPod && (tab === 'logs' || tab === 'shell')) setTab('resumo')
+    if (!isPod && (tab === 'logs' || tab === 'shell' || tab === 'metricas')) setTab('resumo')
+    if (object.metadata.uid !== obj.metadata.uid) setPodContainer({})
+    setPicker(null)
     if (!isNode && (tab === 'pods' || tab === 'node-shell')) setTab('resumo')
   }, [object])
 
@@ -64,7 +75,12 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod }: Pr
   }
 
   const doScale = async () => {
-    const v = await dialog.prompt({ title: 'Escalar réplicas', value: String(obj.spec?.replicas ?? 1), type: 'number', confirmLabel: 'Escalar' })
+    const v = await dialog.prompt({
+      title: 'Escalar réplicas',
+      value: String(obj.spec?.replicas ?? 1),
+      type: 'number',
+      confirmLabel: 'Escalar'
+    })
     if (v == null) return
     await run(`Escalado para ${v} réplica(s)`, () => kube().scale(ref, Number(v)))
   }
@@ -73,87 +89,182 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod }: Pr
     ['resumo', 'Resumo', 'info'],
     ['yaml', 'Editar', 'pencil'],
     ['eventos', 'Eventos', 'bell'],
-    ...(isPod ? ([['logs', 'Logs', 'logs'], ['shell', 'Shell', 'terminal']] as [Tab, string, IconName][]) : []),
-    ...(isNode ? ([['pods', 'Pods', 'workloads'], ['node-shell', 'Shell do nó', 'server-terminal']] as [Tab, string, IconName][]) : []),
+    ...(isPod
+      ? ([
+          ['logs', 'Logs', 'logs'],
+          ['shell', 'Shell', 'terminal']
+        ] as [Tab, string, IconName][])
+      : []),
+    ...(isNode
+      ? ([
+          ['pods', 'Pods', 'workloads'],
+          ['node-shell', 'Shell do nó', 'server-terminal']
+        ] as [Tab, string, IconName][])
+      : []),
     ...(kind.kind === 'Service' ? ([['portforward', 'Port-forward', 'portforwards']] as [Tab, string, IconName][]) : [])
   ]
 
+  const openPicker = (t: 'logs' | 'shell', anchor: HTMLElement) => {
+    const r = anchor.getBoundingClientRect()
+    setPicker(picker?.tab === t ? null : { tab: t, left: r.left, top: r.bottom + 4 })
+  }
+  const POD_LABEL: Record<string, string> = {
+    yaml: 'Editar',
+    shell: 'Terminal',
+    logs: 'Logs',
+    metricas: 'Métricas',
+    eventos: 'Eventos'
+  }
+
   return (
-    <section className="details">
-      <header>
-        <div>
-          <div className="muted small">
-            {kind.kind}
-            {ref.namespace ? ` · ${ref.namespace}` : ''}
-          </div>
-          <h2>{ref.name}</h2>
-        </div>
-        <div className="actions">
-          {kind.scalable && <button onClick={doScale}>Escalar</button>}
-          {kind.restartable && (
-            <button onClick={() => run('Reinício solicitado', () => kube().restart(ref))}>Reiniciar</button>
-          )}
-          {kind.kind === 'CronJob' && (
-            <>
-              <button onClick={() => run('Job criado', () => kube().triggerCronJob(ref))}>Executar agora</button>
-              <button onClick={() => run(obj.spec?.suspend ? 'Retomado' : 'Suspenso', () => kube().setSuspend(ref, !obj.spec?.suspend))}>
-                {obj.spec?.suspend ? 'Retomar' : 'Suspender'}
+    <section className={`details ${isPod ? 'is-pod' : ''}`}>
+      {isPod ? (
+        <>
+          <PodHeader
+            pod={obj}
+            action={tab as PodAction}
+            multi={{ shell: containerChoices(obj, false).length > 1, logs: containerChoices(obj, true).length > 1 }}
+            onAction={(a, anchor) => {
+              if ((a === 'shell' || a === 'logs') && anchor) return openPicker(a, anchor)
+              setPicker(null)
+              setTab(a)
+            }}
+            onClose={onClose}
+            onDeleted={onClose}
+            onChanged={onChanged}
+          />
+          {tab !== 'resumo' && (
+            <div className="pod-subbar">
+              <button className="linkish" onClick={() => setTab('resumo')}>
+                ← Resumo do pod
               </button>
-            </>
+              <span className="tab-label">
+                {POD_LABEL[tab]}
+                {(tab === 'logs' || tab === 'shell') && podContainer[tab] ? ` · ${podContainer[tab]}` : ''}
+              </span>
+            </div>
           )}
-          {kind.kind === 'Node' && (
-            <button
-              onClick={() =>
-                run(obj.spec?.unschedulable ? 'Nó liberado' : 'Nó isolado (cordon)', () => kube().cordon(ref.name, !obj.spec?.unschedulable))
-              }
-            >
-              {obj.spec?.unschedulable ? 'Uncordon' : 'Cordon'}
-            </button>
-          )}
-          {kind.kind === 'Node' && (
-            <button
-              onClick={async () => {
-                const ok = await dialog.confirm({
-                  title: `Esvaziar o nó ${ref.name}?`,
-                  message:
-                    'O nó fica isolado (cordon) e os pods dele são removidos para irem a outros nós. Pods de DaemonSet e pods estáticos ficam. PodDisruptionBudgets são respeitados.',
-                  confirmLabel: 'Esvaziar (drain)',
-                  danger: true
-                })
-                if (!ok) return
-                try {
-                  const r = await kube().drain(ref.name)
-                  dialog.notify(
-                    `Drain: ${r.evicted} pod(s) removido(s), ${r.skipped} mantido(s)` + (r.failed.length ? `, ${r.failed.length} falha(s): ${r.failed[0]}` : ''),
-                    r.failed.length ? 'error' : 'info'
-                  )
-                  onChanged()
-                } catch (err) {
-                  dialog.notify(errorText(err), 'error')
-                }
-              }}
-            >
-              Drain
-            </button>
-          )}
-          <button className="danger icon-btn" onClick={doDelete} title={`Excluir ${kind.kind}`} aria-label={`Excluir ${kind.kind}`}>
-            <Icon name="trash" size={16} />
-          </button>
-          <button className="icon" title="Fechar" onClick={onClose}>
-            ✕
-          </button>
-        </div>
-      </header>
-      <div className="tabs icon-tabs" role="tablist">
-        {tabs.map(([id, label, icon]) => (
-          <button key={id} role="tab" aria-selected={tab === id} aria-label={label} title={label} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
-            <Icon name={icon} size={17} />
-          </button>
-        ))}
-        <span className="tab-label">{tabs.find(([id]) => id === tab)?.[1]}</span>
-      </div>
+        </>
+      ) : (
+        <>
+          <header>
+            <div>
+              <div className="muted small">
+                {kind.kind}
+                {ref.namespace ? ` · ${ref.namespace}` : ''}
+              </div>
+              <h2>{ref.name}</h2>
+            </div>
+            <div className="actions">
+              {kind.scalable && <button onClick={doScale}>Escalar</button>}
+              {kind.restartable && <button onClick={() => run('Reinício solicitado', () => kube().restart(ref))}>Reiniciar</button>}
+              {kind.kind === 'CronJob' && (
+                <>
+                  <button onClick={() => run('Job criado', () => kube().triggerCronJob(ref))}>Executar agora</button>
+                  <button onClick={() => run(obj.spec?.suspend ? 'Retomado' : 'Suspenso', () => kube().setSuspend(ref, !obj.spec?.suspend))}>
+                    {obj.spec?.suspend ? 'Retomar' : 'Suspender'}
+                  </button>
+                </>
+              )}
+              {kind.kind === 'Node' && (
+                <button
+                  onClick={() =>
+                    run(obj.spec?.unschedulable ? 'Nó liberado' : 'Nó isolado (cordon)', () => kube().cordon(ref.name, !obj.spec?.unschedulable))
+                  }
+                >
+                  {obj.spec?.unschedulable ? 'Uncordon' : 'Cordon'}
+                </button>
+              )}
+              {kind.kind === 'Node' && (
+                <button
+                  onClick={async () => {
+                    const ok = await dialog.confirm({
+                      title: `Esvaziar o nó ${ref.name}?`,
+                      message:
+                        'O nó fica isolado (cordon) e os pods dele são removidos para irem a outros nós. Pods de DaemonSet e pods estáticos ficam. PodDisruptionBudgets são respeitados.',
+                      confirmLabel: 'Esvaziar (drain)',
+                      danger: true
+                    })
+                    if (!ok) return
+                    try {
+                      const r = await kube().drain(ref.name)
+                      dialog.notify(
+                        `Drain: ${r.evicted} pod(s) removido(s), ${r.skipped} mantido(s)` +
+                          (r.failed.length ? `, ${r.failed.length} falha(s): ${r.failed[0]}` : ''),
+                        r.failed.length ? 'error' : 'info'
+                      )
+                      onChanged()
+                    } catch (err) {
+                      dialog.notify(errorText(err), 'error')
+                    }
+                  }}
+                >
+                  Drain
+                </button>
+              )}
+              <button className="danger icon-btn" onClick={doDelete} title={`Excluir ${kind.kind}`} aria-label={`Excluir ${kind.kind}`}>
+                <Icon name="trash" size={16} />
+              </button>
+              <button className="icon" title="Fechar" onClick={onClose}>
+                ✕
+              </button>
+            </div>
+          </header>
+          <div className="tabs icon-tabs" role="tablist">
+            {tabs.map(([id, label, icon]) => {
+              const choices = id === 'logs' ? containerChoices(obj, true) : id === 'shell' ? containerChoices(obj, false) : []
+              const multi = choices.length > 1
+              return (
+                <button
+                  key={id}
+                  role="tab"
+                  aria-selected={tab === id}
+                  aria-label={label}
+                  aria-haspopup={multi ? 'menu' : undefined}
+                  title={multi ? `${label}: escolher o contêiner` : label}
+                  className={tab === id ? 'active' : ''}
+                  onClick={(e) => {
+                    if (!multi) return setTab(id)
+                    const r = e.currentTarget.getBoundingClientRect()
+                    setPicker(picker?.tab === id ? null : { tab: id as 'logs' | 'shell', left: r.left, top: r.bottom + 4 })
+                  }}
+                >
+                  <Icon name={icon} size={17} />
+                  {multi && <span className="tab-caret">▾</span>}
+                </button>
+              )
+            })}
+            <span className="tab-label">
+              {tabs.find(([id]) => id === tab)?.[1]}
+              {(tab === 'logs' || tab === 'shell') && podContainer[tab] ? ` · ${podContainer[tab]}` : ''}
+            </span>
+          </div>
+        </>
+      )}
+      {picker && (
+        <ContainerPicker
+          pos={picker}
+          title={picker.tab === 'logs' ? 'Logs do contêiner' : 'Shell no contêiner'}
+          choices={containerChoices(obj, picker.tab === 'logs')}
+          current={tab === picker.tab ? podContainer[picker.tab] : undefined}
+          onPick={(name) => {
+            setPodContainer({ ...podContainer, [picker.tab]: name })
+            setTab(picker.tab)
+            setPicker(null)
+          }}
+          onClose={() => setPicker(null)}
+        />
+      )}
       <div className="tab-body">
-        {tab === 'resumo' && (
+        {tab === 'resumo' && isPod && (
+          <PodOverview
+            pod={obj}
+            onShell={(c) => (setPodContainer({ ...podContainer, shell: c }), setTab('shell'))}
+            onLogs={(c) => (setPodContainer({ ...podContainer, logs: c }), setTab('logs'))}
+            onEvents={() => setTab('eventos')}
+          />
+        )}
+        {tab === 'resumo' && !isPod && (
           <Summary
             obj={obj}
             kind={kind}
@@ -165,9 +276,14 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod }: Pr
           />
         )}
         {tab === 'yaml' && <YamlEditor refObj={ref} onSaved={onChanged} />}
+        {tab === 'metricas' && isPod && <PodMetrics pod={obj} />}
         {tab === 'eventos' && <Events refObj={ref} />}
-        {tab === 'logs' && isPod && <LogsView pod={obj} />}
-        {tab === 'shell' && isPod && <ShellView pod={obj} />}
+        {tab === 'logs' && isPod && (
+          <LogsView pod={obj} container={podContainer.logs} onContainer={(c) => setPodContainer({ ...podContainer, logs: c })} />
+        )}
+        {tab === 'shell' && isPod && (
+          <ShellView pod={obj} container={podContainer.shell} onContainer={(c) => setPodContainer({ ...podContainer, shell: c })} />
+        )}
         {tab === 'pods' && isNode && <NodePods node={ref.name} onOpenPod={onOpenPod} />}
         {tab === 'portforward' && kind.kind === 'Service' && <ServicePortForward svc={obj} />}
         {tab === 'node-shell' && isNode && <NodeShellView node={ref.name} />}
@@ -215,17 +331,12 @@ function Summary({ obj, kind, onSaved, onOpenPod }: { obj: KubeObject; kind: Res
         </dd>
         <dt>Annotations</dt>
         <dd>
-          <KeyValues data={Object.fromEntries(Object.entries(m.annotations ?? {}).filter(([k]) => k !== 'kubectl.kubernetes.io/last-applied-configuration'))} />
+          <KeyValues
+            data={Object.fromEntries(Object.entries(m.annotations ?? {}).filter(([k]) => k !== 'kubectl.kubernetes.io/last-applied-configuration'))}
+          />
         </dd>
       </dl>
-      {kind.kind === 'Pod' && <PodContainers pod={obj} />}
-      {kind.kind === 'Secret' && (
-        <SecretData
-          secret={obj}
-          refObj={ref}
-          onSaved={onSaved}
-        />
-      )}
+      {kind.kind === 'Secret' && <SecretData secret={obj} refObj={ref} onSaved={onSaved} />}
       {kind.kind === 'ConfigMap' && <ConfigMapData cm={obj} />}
       {Array.isArray(obj.status?.conditions) && (
         <>
@@ -253,134 +364,6 @@ function Summary({ obj, kind, onSaved, onOpenPod }: { obj: KubeObject; kind: Res
         </>
       )}
     </div>
-  )
-}
-
-/**
- * Barra de recurso de um container: o preenchimento é o uso atual, a marca tracejada é o request
- * e o fim da trilha é o limit. Cores: verde até o request (ou 70% do limit), amarelo acima disso,
- * vermelho a partir de 90% do limit ou acima dele.
- */
-function Gauge({ label, icon, usage, request, limit, format }: { label: string; icon: IconName; usage?: number; request?: number; limit?: number; format: (n?: number) => string }) {
-  const max = limit ? Math.max(limit, usage ?? 0) : Math.max(request ?? 0, usage ?? 0) * 1.25 || 1
-  const pct = (v?: number) => (v == null ? undefined : Math.min(100, (v / max) * 100))
-  const u = pct(usage)
-  const overLimit = usage != null && !!limit && usage >= limit * 0.9
-  const overRequest = usage != null && !!request && usage > request
-  const tone = usage == null ? undefined : overLimit ? 'error' : overRequest || (limit && usage >= limit * 0.7) ? 'warn' : 'ok'
-  return (
-    <div className="rgauge">
-      <div className="rg-head">
-        <span className="rg-label">
-          <Icon name={icon} size={15} /> {label}
-        </span>
-        <span className={`rg-use ${tone ?? ''}`}>{usage != null ? format(usage) : 'sem métricas'}</span>
-      </div>
-      <div className="rg-track" title={`Uso: ${format(usage)} · Request: ${format(request)} · Limit: ${limit ? format(limit) : 'sem limite'}`}>
-        {u != null && <div className={`rg-fill ${tone}`} style={{ width: `${u}%` }} />}
-        {request != null && <div className="rg-req" style={{ left: `${pct(request)}%` }} />}
-        {!limit && <div className="rg-nolimit" />}
-      </div>
-      <div className="rg-foot">
-        <span className={usage == null || !request ? '' : overRequest ? 'warn' : 'ok'}>
-          <i className="dot req" /> request {format(request)}
-        </span>
-        <span className={usage == null || !limit ? '' : overLimit ? 'error' : 'ok'}>
-          <i className="dot lim" /> limit {limit ? format(limit) : 'sem limite'}
-        </span>
-      </div>
-    </div>
-  )
-}
-
-function PodContainers({ pod }: { pod: KubeObject }) {
-  const dialog = useDialog()
-  const statuses = new Map<string, any>((pod.status?.containerStatuses ?? []).map((s: any) => [s.name, s]))
-  // Uso atual de cada container (metrics-server), atualizado a cada 10 s.
-  const [usage, setUsage] = useState<Map<string, { cpu: number; memory: number }>>(new Map())
-  useEffect(() => {
-    let alive = true
-    const load = () =>
-      kube()
-        .podMetrics(pod.metadata.namespace)
-        .then((list) => {
-          const m = list.find((x) => x.name === pod.metadata.name)
-          if (alive) setUsage(new Map((m?.containers ?? []).map((c) => [c.name, c])))
-        })
-        .catch(() => undefined)
-    void load()
-    const t = setInterval(load, 10_000)
-    return () => {
-      alive = false
-      clearInterval(t)
-    }
-  }, [pod.metadata.namespace, pod.metadata.name])
-
-  const forward = async (port: number) => {
-    const local = await dialog.prompt({ title: `Port-forward da porta ${port}`, message: 'Porta local (deixe vazio para escolher automaticamente)', value: String(port), type: 'number', confirmLabel: 'Iniciar' })
-    if (local == null) return
-    try {
-      const pf = await kube().startPortForward({
-        namespace: pod.metadata.namespace!,
-        pod: pod.metadata.name,
-        remotePort: port,
-        localPort: local ? Number(local) : undefined
-      })
-      dialog.notify(`Encaminhando localhost:${pf.localPort} → ${pod.metadata.name}:${port}`)
-      void kube().openExternal(`http://localhost:${pf.localPort}`)
-    } catch (err) {
-      dialog.notify(errorText(err), 'error')
-    }
-  }
-
-  return (
-    <>
-      <h3>Containers</h3>
-      {(pod.spec?.containers ?? []).map((c: any) => {
-        const s = statuses.get(c.name)
-        const state = s ? Object.keys(s.state ?? {})[0] : 'desconhecido'
-        return (
-          <div key={c.name} className="card">
-            <div className="card-title">
-              <strong>{c.name}</strong>
-              <span className={s?.ready ? 'ok' : 'warn'}>{s?.ready ? 'pronto' : state}</span>
-              {s?.restartCount ? <span className="muted">{s.restartCount} reinício(s)</span> : null}
-            </div>
-            <div className="mono small">{c.image}</div>
-            {c.ports?.length > 0 && (
-              <div className="ports">
-                {c.ports.map((p: any) => (
-                  <button key={p.containerPort} className="chip button" onClick={() => forward(p.containerPort)} title="Abrir port-forward">
-                    {p.name ? `${p.name} ` : ''}
-                    {p.containerPort}/{p.protocol ?? 'TCP'} ↗
-                  </button>
-                ))}
-              </div>
-            )}
-            {(c.resources?.requests || c.resources?.limits || usage.has(c.name)) && (
-              <div className="rgauges">
-                <Gauge
-                  label="CPU"
-                  icon="cpu"
-                  usage={usage.get(c.name)?.cpu}
-                  request={parseCpu(c.resources?.requests?.cpu)}
-                  limit={parseCpu(c.resources?.limits?.cpu)}
-                  format={formatCores}
-                />
-                <Gauge
-                  label="Memória"
-                  icon="memory"
-                  usage={usage.get(c.name)?.memory}
-                  request={parseMemory(c.resources?.requests?.memory)}
-                  limit={parseMemory(c.resources?.limits?.memory)}
-                  format={formatBytes}
-                />
-              </div>
-            )}
-          </div>
-        )
-      })}
-    </>
   )
 }
 
@@ -425,7 +408,7 @@ function SecretData({ secret, refObj, onSaved }: { secret: KubeObject; refObj: R
     const ok = await dialog.confirm({
       title: 'Salvar Secret',
       message: `Gravar ${changed.length === 1 ? 'a chave ' + changed[0] : changed.length + ' chaves'} em ${secret.metadata.name}? Pods que já leram o valor só veem a mudança ao reiniciar.`,
-      confirmLabel: 'Salvar',
+      confirmLabel: 'Salvar'
     })
     if (!ok) return
     setSaving(true)
@@ -593,8 +576,8 @@ function ServicePortForward({ svc }: { svc: KubeObject }) {
   return (
     <div className="svc-pf">
       <p className="muted small">
-        Abre uma porta no seu computador (127.0.0.1) que leva até um pod pronto deste Service. O encaminhamento fica ativo até você parar ou fechar o app,
-        e também aparece em Rede › Port-forwards.
+        Abre uma porta no seu computador (127.0.0.1) que leva até um pod pronto deste Service. O encaminhamento fica ativo até você parar ou fechar o
+        app, e também aparece em Rede › Port-forwards.
       </p>
       {svc.spec?.type === 'ExternalName' && <div className="hint">Service do tipo ExternalName não tem pods: não dá para fazer port-forward.</div>}
       {noSelector && svc.spec?.type !== 'ExternalName' && (
@@ -624,10 +607,18 @@ function ServicePortForward({ svc }: { svc: KubeObject }) {
                     on.map((a) => (
                       <div key={a.id} className="pf-on">
                         <span className="dot-on" />
-                        <button className="link" onClick={() => void kube().openExternal(`http://localhost:${a.localPort}`)} title="Abrir no navegador">
+                        <button
+                          className="link"
+                          onClick={() => void kube().openExternal(`http://localhost:${a.localPort}`)}
+                          title="Abrir no navegador"
+                        >
                           localhost:{a.localPort}
                         </button>
-                        <button className="icon-btn" title="Copiar endereço" onClick={() => void navigator.clipboard.writeText(`localhost:${a.localPort}`).then(() => dialog.notify('Endereço copiado'))}>
+                        <button
+                          className="icon-btn"
+                          title="Copiar endereço"
+                          onClick={() => void navigator.clipboard.writeText(`localhost:${a.localPort}`).then(() => dialog.notify('Endereço copiado'))}
+                        >
                           ⎘
                         </button>
                         <span className="muted small">via {a.pod}</span>
@@ -667,7 +658,90 @@ function ServicePortForward({ svc }: { svc: KubeObject }) {
           })}
         </tbody>
       </table>
-      {ports.some((p) => (p.protocol ?? 'TCP') !== 'TCP') && <p className="muted small">Portas UDP não podem ser encaminhadas (o Kubernetes só encaminha TCP).</p>}
+      {ports.some((p) => (p.protocol ?? 'TCP') !== 'TCP') && (
+        <p className="muted small">Portas UDP não podem ser encaminhadas (o Kubernetes só encaminha TCP).</p>
+      )}
+    </div>
+  )
+}
+
+interface ContainerChoice {
+  name: string
+  init: boolean
+  state: 'ok' | 'warn' | 'error' | 'done'
+  detail: string
+}
+
+/** Contêineres do pod com o estado de cada um (para o quadradinho colorido da lista). */
+function containerChoices(pod: KubeObject, withInit: boolean): ContainerChoice[] {
+  const st = new Map<string, any>(
+    [...(pod.status?.initContainerStatuses ?? []), ...(pod.status?.containerStatuses ?? [])].map((x: any) => [x.name, x])
+  )
+  const list = [
+    ...(withInit ? (pod.spec?.initContainers ?? []).map((c: any) => ({ c, init: true })) : []),
+    ...(pod.spec?.containers ?? []).map((c: any) => ({ c, init: false }))
+  ]
+  return list.map(({ c, init }) => {
+    const s = st.get(c.name)
+    let state: ContainerChoice['state'] = 'warn'
+    let detail = 'Aguardando'
+    if (s?.state?.running) {
+      state = s.ready || init ? 'ok' : 'warn'
+      detail = s.ready || init ? 'Rodando' : 'Rodando, não pronto'
+    } else if (s?.state?.terminated) {
+      const t = s.state.terminated
+      state = t.exitCode === 0 ? 'done' : 'error'
+      detail = t.exitCode === 0 ? 'Concluído' : `Encerrado (${t.reason ?? 'código ' + t.exitCode})`
+    } else if (s?.state?.waiting) {
+      const w = s.state.waiting.reason ?? 'Aguardando'
+      state = /CrashLoop|Err|BackOff|Invalid/i.test(w) ? 'error' : 'warn'
+      detail = w
+    }
+    return { name: c.name, init, state, detail }
+  })
+}
+
+function ContainerPicker({
+  pos,
+  title,
+  choices,
+  current,
+  onPick,
+  onClose
+}: {
+  pos: { left: number; top: number }
+  title: string
+  choices: ContainerChoice[]
+  current?: string
+  onPick(name: string): void
+  onClose(): void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as HTMLElement
+      if (!ref.current?.contains(t) && !t.closest('[aria-haspopup="menu"]')) onClose()
+    }
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    ref.current?.querySelector<HTMLButtonElement>('button')?.focus()
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [])
+  return (
+    <div ref={ref} className="menu container-picker" role="menu" style={{ left: Math.min(pos.left, window.innerWidth - 280), top: pos.top }}>
+      <div className="menu-note">{title}</div>
+      {choices.map((c) => (
+        <button key={c.name} role="menuitem" className={c.name === current ? 'current' : ''} title={c.detail} onClick={() => onPick(c.name)}>
+          <span className={`ctr-dot ${c.state}`} aria-hidden="true" />
+          <span className="ellipsis">{c.name}</span>
+          {c.init && <span className="ctr-tag">init</span>}
+          <span className="ctr-detail">{c.detail}</span>
+        </button>
+      ))}
     </div>
   )
 }

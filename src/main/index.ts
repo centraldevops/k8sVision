@@ -11,7 +11,7 @@ import { StreamManager } from './streams'
 import { TerminalManager } from './terminal'
 import { AiTools } from './aitools'
 import { History } from './history'
-import { appMetrics, listApplications } from './apps'
+import { appMetrics, listApplications, podHistory } from './apps'
 
 // Apps abertos pelo Finder/Dock não herdam o PATH do terminal. Plugins de autenticação
 // (aws, gke-gcloud-auth-plugin, kubelogin...) normalmente ficam nestas pastas.
@@ -170,6 +170,11 @@ function registerIpc(): void {
       throw new Error('Aplicação inválida')
     }
     return appMetrics(kube.kc, kube.currentKey() ?? '', app)
+  })
+  handle('pod:history', (_e, namespace: string, pod: string, hours: number) => {
+    const dns = /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/
+    if (!dns.test(namespace) || !dns.test(pod) || ![1, 6, 24].includes(hours)) throw new Error('Pod inválido')
+    return podHistory(kube.kc, kube.currentKey() ?? '', namespace, pod, hours)
   })
   handle('cluster:podMetrics', (_e, ns?: string) => kube.podMetrics(ns))
 

@@ -5,7 +5,7 @@ import type { ResourceRef } from '@shared/api'
 import { errorText, kube } from '../util'
 import { useDialog } from './Dialog'
 
-export function YamlEditor({ refObj, onSaved }: { refObj: ResourceRef; onSaved(): void }) {
+export function YamlEditor({ refObj, onSaved, readOnly }: { refObj: ResourceRef; onSaved(): void; readOnly?: boolean }) {
   const [original, setOriginal] = useState<string>()
   const [text, setText] = useState('')
   const [error, setError] = useState<string>()
@@ -46,14 +46,33 @@ export function YamlEditor({ refObj, onSaved }: { refObj: ResourceRef; onSaved()
   return (
     <div className="yaml">
       <div className="toolbar small">
-        <button className="primary" disabled={!dirty || saving} onClick={save}>
-          {saving ? 'Salvando…' : 'Salvar e aplicar'}
-        </button>
-        <button disabled={!dirty} onClick={() => setText(original ?? '')}>
-          Descartar
-        </button>
-        <button onClick={load}>Recarregar</button>
-        {dirty && <span className="muted">Alterações não salvas</span>}
+        {readOnly ? (
+          <>
+            <button
+              onClick={() =>
+                navigator.clipboard.writeText(text).then(
+                  () => notify('YAML copiado'),
+                  () => notify('Não foi possível copiar', 'error')
+                )
+              }
+            >
+              Copiar
+            </button>
+            <button onClick={load}>Recarregar</button>
+            <span className="muted">Somente leitura. Para alterar, use Editar.</span>
+          </>
+        ) : (
+          <>
+            <button className="primary" disabled={!dirty || saving} onClick={save}>
+              {saving ? 'Salvando…' : 'Salvar e aplicar'}
+            </button>
+            <button disabled={!dirty} onClick={() => setText(original ?? '')}>
+              Descartar
+            </button>
+            <button onClick={load}>Recarregar</button>
+            {dirty && <span className="muted">Alterações não salvas</span>}
+          </>
+        )}
       </div>
       {error && <div className="error-box">{error}</div>}
       {original !== undefined && (
@@ -63,7 +82,14 @@ export function YamlEditor({ refObj, onSaved }: { refObj: ResourceRef; onSaved()
             theme="kubora"
             value={text}
             onChange={(v) => setText(v ?? '')}
-            options={{ minimap: { enabled: false }, fontSize: 13, scrollBeyondLastLine: false, tabSize: 2, automaticLayout: true }}
+            options={{
+              readOnly: !!readOnly,
+              minimap: { enabled: false },
+              fontSize: 13,
+              scrollBeyondLastLine: false,
+              tabSize: 2,
+              automaticLayout: true
+            }}
           />
         </div>
       )}

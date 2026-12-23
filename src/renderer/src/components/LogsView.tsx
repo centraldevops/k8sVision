@@ -8,9 +8,13 @@ export function containersOf(pod: KubeObject): string[] {
   return [...(pod.spec?.initContainers ?? []), ...(pod.spec?.containers ?? [])].map((c: any) => c.name)
 }
 
-export function LogsView({ pod }: { pod: KubeObject }) {
+export function LogsView({ pod, container: chosen, onContainer }: { pod: KubeObject; container?: string; onContainer?(c: string): void }) {
   const containers = containersOf(pod)
-  const [container, setContainer] = useState<string>(pod.spec?.containers?.[0]?.name ?? containers[0])
+  const [container, setOwn] = useState<string>(chosen ?? pod.spec?.containers?.[0]?.name ?? containers[0])
+  useEffect(() => {
+    if (chosen && chosen !== container) setOwn(chosen)
+  }, [chosen])
+  const setContainer = (c: string) => (setOwn(c), onContainer?.(c))
   const [previous, setPrevious] = useState(false)
   const [timestamps, setTimestamps] = useState(false)
   const [follow, setFollow] = useState(true)

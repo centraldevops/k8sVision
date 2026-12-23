@@ -350,7 +350,7 @@ function AppPanel({ a, onClose }: { a: AppInfo; onClose: () => void }) {
 }
 
 /** Gráfico de linha simples com linhas de reservado e limit e leitura ao passar o mouse. */
-function Chart({
+export function Chart({
   title,
   series,
   fmt,

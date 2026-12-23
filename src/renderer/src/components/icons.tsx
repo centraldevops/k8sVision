@@ -5,6 +5,9 @@
 import type { ReactNode } from 'react'
 
 export type IconName =
+  | 'chart'
+  | 'restart'
+  | 'copy'
   | 'pencil'
   | 'eye'
   | 'eye-off'
@@ -36,6 +39,27 @@ export type IconName =
   | 'apps'
 
 const PATHS: Record<IconName, ReactNode> = {
+  // Eixos com uma linha de série subindo.
+  chart: (
+    <>
+      <path d="M3.5 3.5v17h17" />
+      <path d="M7 15l3.5-4 3 2.5L19 7" />
+    </>
+  ),
+  // Seta circular.
+  restart: (
+    <>
+      <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" />
+      <path d="M19.5 4v4.5H15" />
+    </>
+  ),
+  // Duas folhas sobrepostas.
+  copy: (
+    <>
+      <rect x="8.5" y="8.5" width="11" height="11" rx="1.5" />
+      <path d="M15.5 8.5V5.5a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 5.5V14A1.5 1.5 0 0 0 6 15.5h2.5" />
+    </>
+  ),
   // Chip com pinos nos quatro lados.
   cpu: (
     <>

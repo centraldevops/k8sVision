@@ -4,9 +4,13 @@ import { FitAddon } from '@xterm/addon-fit'
 import type { KubeObject } from '@shared/resources'
 import { errorText, kube } from '../util'
 
-export function ShellView({ pod }: { pod: KubeObject }) {
+export function ShellView({ pod, container: chosen, onContainer }: { pod: KubeObject; container?: string; onContainer?(c: string): void }) {
   const containers: string[] = (pod.spec?.containers ?? []).map((c: any) => c.name)
-  const [container, setContainer] = useState(containers[0])
+  const [container, setOwn] = useState(chosen ?? containers[0])
+  useEffect(() => {
+    if (chosen && chosen !== container) setOwn(chosen)
+  }, [chosen])
+  const setContainer = (c: string) => (setOwn(c), onContainer?.(c))
   const [session, setSession] = useState(0)
   const hostRef = useRef<HTMLDivElement>(null)
 

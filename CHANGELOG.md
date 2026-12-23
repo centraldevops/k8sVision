@@ -2,6 +2,15 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.4.4 — 23/12/2026
+
+- Pods: novo detalhe do pod com cartões de status, uso de CPU e memória, infraestrutura, lista de contêineres com barras de uso, metadados, condições e últimos eventos.
+- Pods: aba Métricas com gráficos de CPU, memória, rede e disco de 1, 6 ou 24 horas, lidos do Prometheus do cluster.
+- Pods: ao abrir o Shell ou os Logs de um pod com mais de um contêiner, um menu pergunta qual contêiner usar.
+- Pods: cada contêiner mostra o logotipo da tecnologia detectada pela imagem (WildFly, Redis, PostgreSQL, Nginx, Java, entre outras).
+- O botão Visualizar YAML foi retirado; fica só o Editar, com o ícone de lápis.
+- Nós: quando o pod da análise de memória não consegue baixar a imagem, o erro mostra o nó e o motivo e explica como trocar a imagem.
+
 ## 0.4.3 — 22/12/2026
 
 - Nós: o detalhe do nó mostra os pods que mais consomem CPU ou memória, com a parte do uso do nó que fica fora dos pods.
