@@ -9,6 +9,8 @@ Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para 
 - Pods: ao abrir o Shell ou os Logs de um pod com mais de um contêiner, um menu pergunta qual contêiner usar.
 - Pods: cada contêiner mostra o logotipo da tecnologia detectada pela imagem (WildFly, Redis, PostgreSQL, Nginx, Java, entre outras).
 - O botão Visualizar YAML foi retirado; fica só o Editar, com o ícone de lápis.
+- Editor YAML: botões Localizar (Ctrl+F) e Substituir (Ctrl+H), com os ícones da caixa de busca e os textos do editor em português.
+- Gateway API: o detalhe das rotas (HTTP, gRPC, TLS, TCP, UDP) mostra as condições de cada gateway como selos, em verde quando Accepted e ResolvedRefs estão True. A lista ganhou a coluna "Refs resolvidas".
 - Nós: quando o pod da análise de memória não consegue baixar a imagem, o erro mostra o nó e o motivo e explica como trocar a imagem.
 
 ## 0.4.3 — 22/12/2026

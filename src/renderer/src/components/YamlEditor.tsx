@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import Editor from '@monaco-editor/react'
+import { useEffect, useRef, useState } from 'react'
+import Editor, { type OnMount } from '@monaco-editor/react'
 import '../monaco'
 import type { ResourceRef } from '@shared/api'
 import { errorText, kube } from '../util'
@@ -42,6 +42,25 @@ export function YamlEditor({ refObj, onSaved, readOnly }: { refObj: ResourceRef;
   }
 
   const dirty = original !== undefined && text !== original
+  const editorRef = useRef<Parameters<OnMount>[0]>(null)
+  const runFind = (replace: boolean) => {
+    const ed = editorRef.current
+    if (!ed) return
+    ed.focus()
+    void ed.getAction(replace ? 'editor.action.startFindReplaceAction' : 'actions.find')?.run()
+  }
+  const findButtons = (
+    <span className="toolbar-right">
+      <button title="Localizar (Ctrl+F)" onClick={() => runFind(false)}>
+        Localizar
+      </button>
+      {!readOnly && (
+        <button title="Localizar e substituir (Ctrl+H)" onClick={() => runFind(true)}>
+          Substituir
+        </button>
+      )}
+    </span>
+  )
 
   return (
     <div className="yaml">
@@ -73,6 +92,7 @@ export function YamlEditor({ refObj, onSaved, readOnly }: { refObj: ResourceRef;
             {dirty && <span className="muted">Alterações não salvas</span>}
           </>
         )}
+        {findButtons}
       </div>
       {error && <div className="error-box">{error}</div>}
       {original !== undefined && (
@@ -82,6 +102,9 @@ export function YamlEditor({ refObj, onSaved, readOnly }: { refObj: ResourceRef;
             theme="kubora"
             value={text}
             onChange={(v) => setText(v ?? '')}
+            onMount={(ed) => {
+              editorRef.current = ed
+            }}
             options={{
               readOnly: !!readOnly,
               minimap: { enabled: false },

@@ -106,6 +106,7 @@ const routeCols = (withHosts: boolean): Column[] => [
   ...(withHosts ? [{ title: 'Hostnames', value: hostnames }] : []),
   { title: 'Gateways', value: parents },
   { title: 'Aceita', value: (o) => cond(o, 'Accepted'), tone: (o) => condTone(o, 'Accepted') },
+  { title: 'Refs resolvidas', value: (o) => cond(o, 'ResolvedRefs'), tone: (o) => condTone(o, 'ResolvedRefs') },
   ageCol
 ]
 const gwKind = (id: string, label: string, kind: string, plural: string, namespaced: boolean, columns: Column[], group = GW): ResourceKind => ({

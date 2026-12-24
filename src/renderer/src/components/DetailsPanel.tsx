@@ -338,6 +338,7 @@ function Summary({ obj, kind, onSaved, onOpenPod }: { obj: KubeObject; kind: Res
       </dl>
       {kind.kind === 'Secret' && <SecretData secret={obj} refObj={ref} onSaved={onSaved} />}
       {kind.kind === 'ConfigMap' && <ConfigMapData cm={obj} />}
+      {Array.isArray(obj.status?.parents) && <RouteParents parents={obj.status.parents} />}
       {Array.isArray(obj.status?.conditions) && (
         <>
           <h3>Condições</h3>
@@ -364,6 +365,69 @@ function Summary({ obj, kind, onSaved, onOpenPod }: { obj: KubeObject; kind: Res
         </>
       )}
     </div>
+  )
+}
+
+/** Ordem de exibição das condições das rotas da Gateway API: as principais primeiro. */
+const ROUTE_CONDS = ['Accepted', 'ResolvedRefs']
+
+/**
+ * Rotas da Gateway API (HTTPRoute, GRPCRoute…) guardam as condições por gateway em status.parents.
+ * Cada condição vira um selo: verde quando True, vermelho quando False, amarelo quando Unknown.
+ */
+function RouteParents({ parents }: { parents: any[] }) {
+  return (
+    <>
+      <h3>Condições por gateway</h3>
+      {parents.length === 0 && <div className="muted small">Nenhum gateway aceitou ou avaliou esta rota ainda.</div>}
+      {parents.map((p, i) => {
+        const r = p.parentRef ?? {}
+        const conds = [...(p.conditions ?? [])].sort((a: any, b: any) => {
+          const ia = ROUTE_CONDS.indexOf(a.type)
+          const ib = ROUTE_CONDS.indexOf(b.type)
+          return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
+        })
+        return (
+          <div key={i} className="route-parent">
+            <div className="route-parent-head">
+              <b>
+                {r.kind && r.kind !== 'Gateway' ? `${r.kind} ` : ''}
+                {r.namespace ? `${r.namespace}/` : ''}
+                {r.name}
+                {r.sectionName ? ` · ${r.sectionName}` : ''}
+                {r.port ? ` :${r.port}` : ''}
+              </b>
+              {p.controllerName && <span className="muted small">{p.controllerName}</span>}
+            </div>
+            <div className="pod-chips">
+              {conds.map((c: any) => {
+                const tone = c.status === 'True' ? 'ok' : c.status === 'False' ? 'error' : 'warn'
+                return (
+                  <span key={c.type} className={`pod-chip ${tone}`} title={[c.reason, c.message].filter(Boolean).join(': ')}>
+                    {c.status === 'True' ? '✓' : c.status === 'False' ? '✕' : '?'} {c.type}
+                  </span>
+                )
+              })}
+              {conds.length === 0 && <span className="muted small">Sem condições</span>}
+            </div>
+            {conds.some((c: any) => c.reason || c.message) && (
+              <table className="compact">
+                <tbody>
+                  {conds.map((c: any) => (
+                    <tr key={c.type}>
+                      <td>{c.type}</td>
+                      <td className={c.status === 'True' ? 'ok' : c.status === 'False' ? 'error' : 'warn'}>{c.status}</td>
+                      <td>{c.reason}</td>
+                      <td>{c.message}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )
+      })}
+    </>
   )
 }
 
