@@ -962,3 +962,17 @@ button.icon-btn { display: inline-flex; align-items: center; justify-content: ce
 .rd-pod { width: 14px; height: 14px; border-radius: 4px; border: none; padding: 0; cursor: pointer; display: inline-block; vertical-align: middle; }
 .rd-pod.ok { background: var(--ok); } .rd-pod.warn { background: var(--warn); } .rd-pod.error { background: var(--error); }
 .rd-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--muted); }
+
+/* Diagrama do gateway: listeners clicáveis e grade de rotas */
+.rd-node.rd-listener { cursor: pointer; min-width: 200px; }
+.rd-node.rd-listener:hover { border-color: var(--accent); }
+.rd-node.rd-listener.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.rd-routes { width: min(980px, 92vw); background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.rd-routes-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.rd-routes-head .search { margin-left: auto; min-width: 220px; }
+.rd-route-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.rd-route { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg-3); color: inherit; font: inherit; font-size: 12.5px; cursor: pointer; min-width: 0; }
+.rd-route:hover { border-color: var(--accent); }
+.rd-route.bad { border-color: color-mix(in srgb, var(--error) 55%, transparent); }
+.rd-route-name { display: flex; align-items: center; gap: 6px; font-weight: 600; overflow-wrap: anywhere; }
+.rd-route .ellipsis { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { PortForwardInfo, ResourceRef } from '@shared/api'
 import { age, type KubeObject, type ResourceKind } from '@shared/resources'
 import { RouteDiagram } from './RouteDiagram'
+import { GatewayDetails, GatewayDiagram, GatewayProps } from './GatewayView'
 import { errorText, kube } from '../util'
 import { Icon, type IconName } from './icons'
 import { useDialog } from './Dialog'
@@ -100,7 +101,7 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod, onOp
     ['resumo', 'Resumo', 'info'],
     ['yaml', 'Editar', 'pencil'],
     ['eventos', 'Eventos', 'bell'],
-    ...(isGatewayRoute(kind) ? ([['diagrama', 'Diagrama', 'gateway']] as [Tab, string, IconName][]) : []),
+    ...(isGatewayRoute(kind) || isGateway(kind) ? ([['diagrama', 'Diagrama', 'gateway']] as [Tab, string, IconName][]) : []),
     ...(isPod
       ? ([
           ['logs', 'Logs', 'logs'],
@@ -291,7 +292,8 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod, onOp
         {tab === 'yaml' && <YamlEditor refObj={ref} onSaved={onChanged} />}
         {tab === 'metricas' && isPod && <PodMetrics pod={obj} />}
         {tab === 'eventos' && <Events refObj={ref} />}
-        {tab === 'diagrama' && <RouteDiagram route={obj} kind={kind.kind} onOpen={onOpenObject} />}
+        {tab === 'diagrama' && isGateway(kind) && <GatewayDiagram gw={obj} onOpen={onOpenObject} />}
+        {tab === 'diagrama' && isGatewayRoute(kind) && <RouteDiagram route={obj} kind={kind.kind} onOpen={onOpenObject} />}
         {tab === 'logs' && isPod && (
           <LogsView pod={obj} container={podContainer.logs} onContainer={(c) => setPodContainer({ ...podContainer, logs: c })} />
         )}
@@ -371,11 +373,13 @@ function Summary({
           />
         </dd>
         {isRoute && <RouteProps route={obj} kind={kind.kind} />}
+        {isGateway(kind) && <GatewayProps gw={obj} onOpen={onOpenObject} />}
       </dl>
       {kind.kind === 'Secret' && <SecretData secret={obj} refObj={ref} onSaved={onSaved} />}
       {kind.kind === 'ConfigMap' && <ConfigMapData cm={obj} />}
       {isRoute && <RouteDetails route={obj} kind={kind.kind} onOpen={onOpenObject} />}
-      {Array.isArray(obj.status?.conditions) && (
+      {isGateway(kind) && <GatewayDetails gw={obj} onOpen={onOpenObject} />}
+      {Array.isArray(obj.status?.conditions) && !isGateway(kind) && (
         <>
           <h3>Condições</h3>
           <table className="compact">
@@ -407,6 +411,7 @@ function Summary({
 // ---- Rotas da Gateway API (HTTPRoute, GRPCRoute, TLSRoute, TCPRoute, UDPRoute) ----
 
 const ROUTE_KINDS = ['HTTPRoute', 'GRPCRoute', 'TLSRoute', 'TCPRoute', 'UDPRoute']
+const isGateway = (kind: ResourceKind) => kind.kind === 'Gateway' && kind.apiVersion.startsWith('gateway.networking.')
 const isGatewayRoute = (kind: ResourceKind) => ROUTE_KINDS.includes(kind.kind) && kind.apiVersion.startsWith('gateway.networking.')
 /** Ordem de exibição das condições: as principais primeiro. */
 const ROUTE_CONDS = ['Accepted', 'ResolvedRefs']

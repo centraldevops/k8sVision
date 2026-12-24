@@ -2,6 +2,11 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.4.6 — 24/12/2026
+
+- Gateway API: o detalhe do Gateway mostra Gateway Class com link, endereços, condições em selos, um bloco por listener (protocolo, porta, hostname, rotas anexadas, namespaces permitidos, modo TLS, certificados com link e condições) e a tabela das rotas de todos os namespaces ligadas a ele. Conflicted aparece apagado quando é False, que é o estado bom.
+- Gateway API: aba Diagrama no Gateway, com clientes, gateway, listeners e a grade de rotas, com filtro. Clicar num listener mostra só as rotas dele; clicar numa rota abre o detalhe dela.
+
 ## 0.4.5 — 24/12/2026
 
 - Gateway API: o detalhe das rotas mostra namespace, hostnames, condições em selos, a tabela de gateways (parent refs) com o estado de cada um e as regras, com correspondências, filtros e backends com porta e peso. Gateway, Service e namespace abrem o detalhe ao clicar.
