@@ -2,10 +2,13 @@
  * Gateway (Gateway API): resumo com listeners e rotas ligadas, e o diagrama do gateway.
  * As rotas são procuradas em todos os namespaces e filtradas pelas que apontam para este gateway.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
+import type { PodMetric, ServiceTraffic } from '@shared/api'
 import { age, type KubeObject } from '@shared/resources'
 import { errorText, kube } from '../util'
 import { Icon } from './icons'
+import { FlowCanvas, Toggle, type FlowEdge, type FlowNode } from './flow/FlowCanvas'
+import { addPodNodes, flowSpeed, fmtMs, fmtRps, key, LiveBar, loadPods, loadTraffic, NA, podHealth, RefreshSelect, selects, useExport, useLive } from './RouteDiagram'
 
 export interface GwLink {
   kind: string
@@ -88,45 +91,44 @@ export interface GwRoute {
 }
 
 /** Rotas de todos os tipos e namespaces que apontam para o gateway. */
+/** Procura em todos os namespaces as rotas (de todos os tipos) que apontam para o gateway. */
+export async function loadGatewayRoutes(gw: KubeObject): Promise<{ routes: GwRoute[]; error?: string }> {
+  const found: GwRoute[] = []
+  const failures: string[] = []
+  await Promise.all(
+    ROUTE_TYPES.map(async ([kind, versions]) => {
+      for (const v of versions) {
+        try {
+          const items = await kube().list(`${GROUP}/${v}`, kind)
+          for (const r of items) {
+            const refs = (r.spec?.parentRefs ?? []).filter((p: any) => refersTo(p, r.metadata.namespace, gw))
+            if (!refs.length) continue
+            const status = (r.status?.parents ?? []).find((p: any) => p.parentRef && refersTo(p.parentRef, r.metadata.namespace, gw))
+            found.push({ route: { ...r, kind, apiVersion: `${GROUP}/${v}` }, refs, status })
+          }
+          return
+        } catch (err) {
+          const t = errorText(err)
+          // Tipo de rota não instalado no cluster: não é erro.
+          if (!/not found|404|could not find|no matches/i.test(t)) failures.push(`${kind}: ${t}`)
+        }
+      }
+    })
+  )
+  found.sort((a, b) => (a.route.metadata.namespace ?? '').localeCompare(b.route.metadata.namespace ?? '') || a.route.metadata.name.localeCompare(b.route.metadata.name))
+  return { routes: found, error: failures.length ? failures.join('; ') : undefined }
+}
+
 export function useGatewayRoutes(gw: KubeObject) {
-  const [routes, setRoutes] = useState<GwRoute[]>()
-  const [error, setError] = useState<string>()
+  const [state, setState] = useState<{ routes?: GwRoute[]; error?: string }>({})
   useEffect(() => {
     let alive = true
-    const load = async () => {
-      const found: GwRoute[] = []
-      const failures: string[] = []
-      await Promise.all(
-        ROUTE_TYPES.map(async ([kind, versions]) => {
-          for (const v of versions) {
-            try {
-              const items = await kube().list(`${GROUP}/${v}`, kind)
-              for (const r of items) {
-                const refs = (r.spec?.parentRefs ?? []).filter((p: any) => refersTo(p, r.metadata.namespace, gw))
-                if (!refs.length) continue
-                const status = (r.status?.parents ?? []).find((p: any) => p.parentRef && refersTo(p.parentRef, r.metadata.namespace, gw))
-                found.push({ route: { ...r, kind }, refs, status })
-              }
-              return
-            } catch (err) {
-              const t = errorText(err)
-              // Tipo de rota não instalado no cluster: não é erro.
-              if (!/not found|404|could not find|no matches/i.test(t)) failures.push(`${kind}: ${t}`)
-            }
-          }
-        })
-      )
-      found.sort((a, b) => (a.route.metadata.namespace ?? '').localeCompare(b.route.metadata.namespace ?? '') || a.route.metadata.name.localeCompare(b.route.metadata.name))
-      if (!alive) return
-      setRoutes(found)
-      setError(failures.length ? failures.join('; ') : undefined)
-    }
-    void load()
+    void loadGatewayRoutes(gw).then((r) => alive && setState(r))
     return () => {
       alive = false
     }
   }, [gw.metadata.uid, gw.metadata.resourceVersion])
-  return { routes, error }
+  return state
 }
 
 function allowedNs(l: any): string {
@@ -297,174 +299,366 @@ export function GatewayDetails({ gw, onOpen }: { gw: KubeObject; onOpen: Open })
   )
 }
 
-function Arrow() {
-  return <div className="rd-arrow" aria-hidden="true" />
+interface GwLive {
+  gw: KubeObject
+  routes: GwRoute[]
+  routesError?: string
+  services: Map<string, KubeObject | Error>
+  pods: Map<string, KubeObject[]>
+  usage: Map<string, PodMetric>
+  usageError?: string
+  traffic?: ServiceTraffic
+  at: number
 }
 
-/** Diagrama do gateway: clientes → gateway → listeners → rotas (→ services). */
-export function GatewayDiagram({ gw, onOpen }: { gw: KubeObject; onOpen: Open }) {
-  const listeners: any[] = gw.spec?.listeners ?? []
-  const lstatus = new Map<string, any>((gw.status?.listeners ?? []).map((l: any) => [l.name, l]))
-  const { routes, error } = useGatewayRoutes(gw)
-  const [zoom, setZoom] = useState(1)
-  const [full, setFull] = useState(false)
+type SvcRef = { namespace: string; name: string; port?: number }
+const svcRefsOf = (route: KubeObject): SvcRef[] =>
+  (route.spec?.rules ?? [])
+    .flatMap((r: any) => r.backendRefs ?? [])
+    .filter((b: any) => (b.kind ?? 'Service') === 'Service' && !b.group)
+    .map((b: any) => ({ namespace: (b.namespace ?? route.metadata.namespace) as string, name: b.name as string, port: b.port as number | undefined }))
+
+async function loadGwLive(gw: KubeObject, apiVersion: string, withPods: boolean): Promise<GwLive> {
+  const fresh = await kube().get({ apiVersion, kind: 'Gateway', name: gw.metadata.name, namespace: gw.metadata.namespace })
+  const { routes, error } = await loadGatewayRoutes(fresh)
+  const wanted = [...new Map(routes.flatMap((r) => svcRefsOf(r.route)).map((s) => [key(s.namespace, s.name), { namespace: s.namespace, name: s.name }])).values()]
+  const services = new Map<string, KubeObject | Error>()
+  const [traffic, podData] = await Promise.all([
+    loadTraffic(wanted.slice(0, 200)),
+    withPods
+      ? Promise.all(
+          wanted.map(async (s) => {
+            try {
+              services.set(key(s.namespace, s.name), await kube().get({ apiVersion: 'v1', kind: 'Service', name: s.name, namespace: s.namespace }))
+            } catch (err) {
+              services.set(key(s.namespace, s.name), new Error(errorText(err)))
+            }
+          })
+        ).then(() => loadPods([...new Set(wanted.map((s) => s.namespace))]))
+      : Promise.resolve({ pods: new Map<string, KubeObject[]>(), usage: new Map<string, PodMetric>(), usageError: undefined })
+  ])
+  return { gw: fresh, routes, routesError: error, services, ...podData, traffic, at: Date.now() }
+}
+
+/**
+ * Topologia dinâmica do gateway: clientes → gateway → listeners → rotas → services → pods.
+ * Com muitas rotas, services e pods ficam desligados por padrão; o filtro e o clique num listener
+ * reduzem o desenho. Clicar no nome de uma rota abre o detalhe dela.
+ */
+export function GatewayDiagram({ gw, apiVersion, onOpen }: { gw: KubeObject; apiVersion: string; onOpen: Open }) {
+  const [showTraffic, setShowTraffic] = useState(true)
+  const [showBackends, setShowBackends] = useState(false)
+  const [showPods, setShowPods] = useState(false)
+  const [showConds, setShowConds] = useState(true)
+  const [showAnnotations, setShowAnnotations] = useState(true)
   const [filter, setFilter] = useState('')
   const [only, setOnly] = useState<string>()
-  const addrs: any[] = gw.status?.addresses ?? []
+  const { data: live, error, loading, every, setEvery, refresh } = useLive(() => loadGwLive(gw, apiVersion, showBackends && showPods), [gw.metadata.uid, apiVersion, showBackends && showPods])
+  const exportPng = useExport(`Gateway-${gw.metadata.name}`)
 
-  useEffect(() => {
-    if (!full) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setFull(false)
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [full])
+  const g = live?.gw ?? gw
+  const ns = g.metadata.namespace
+  const listeners: any[] = g.spec?.listeners ?? []
+  const lstatus = new Map<string, any>((g.status?.listeners ?? []).map((l: any) => [l.name, l]))
+  const addrs: any[] = g.status?.addresses ?? []
+  const routes = live?.routes ?? []
+  const traffic = live?.traffic
+  const hasTraffic = traffic?.source === 'istio'
+  const why = traffic?.detail
+  const q = filter.trim().toLowerCase()
+  const hit = (...t: (string | undefined)[]) => !q || t.some((x) => x?.toLowerCase().includes(q))
+  const link = (ref: GwLink) => (onOpen ? () => onOpen(ref) : undefined)
+  const annotations = Object.entries(g.metadata.annotations ?? {}).filter(([k]) => k !== 'kubectl.kubernetes.io/last-applied-configuration')
 
-  const shown = useMemo(() => {
-    const q = filter.trim().toLowerCase()
-    return (routes ?? []).filter(({ route, refs }) => {
-      if (only && !refs.some((r) => listenersFor(r, listeners).includes(only))) return false
-      if (!q) return true
-      const hay = [route.metadata.name, route.metadata.namespace, ...(route.spec?.hostnames ?? [])].join(' ').toLowerCase()
-      return hay.includes(q)
-    })
-  }, [routes, filter, only])
+  const routeRps = (route: KubeObject): number | undefined =>
+    hasTraffic ? [...new Set(svcRefsOf(route).map((s) => key(s.namespace, s.name)))].reduce((sum, k) => sum + (traffic!.services[k]?.rps ?? 0), 0) : undefined
+  const shownRoutes = routes.filter(({ refs }) => !only || refs.some((r) => listenersFor(r, listeners).includes(only)))
+  const total = hasTraffic ? routes.reduce((s, r) => s + (routeRps(r.route) ?? 0), 0) : undefined
 
-  return (
-    <div className={`rd ${full ? 'rd-full' : ''}`}>
-      <div className="rd-tools">
-        <span className="muted small">Caminho do tráfego</span>
-        <span className="push" />
-        <button className="icon-btn" title="Diminuir" onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))}>
-          −
-        </button>
-        <button className="icon-btn" title="Tamanho original" onClick={() => setZoom(1)}>
-          {Math.round(zoom * 100)}%
-        </button>
-        <button className="icon-btn" title="Aumentar" onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.1).toFixed(2)))}>
-          +
-        </button>
-        <button className="icon-btn" title={full ? 'Sair da tela cheia (Esc)' : 'Tela cheia'} onClick={() => setFull(!full)}>
-          {full ? '⤡' : '⤢'}
-        </button>
-      </div>
-      <div className="rd-canvas">
-        <div className="rd-flow" style={{ transform: `scale(${zoom})` }}>
-          <div className="rd-node">
-            <div className="rd-title">
-              <Icon name="network" /> Clientes
-            </div>
-            <div className="rd-body">
-              <span className="muted">Endereços do gateway</span>
-              {addrs.length ? addrs.map((a, i) => <div key={i} className="mono">{a.value}</div>) : <div className="muted">Nenhum endereço atribuído</div>}
-            </div>
-          </div>
-          <Arrow />
-
-          <div className="rd-node rd-main">
-            <div className="rd-title">
-              <Icon name="gateway" /> Gateway: {gw.metadata.name}
-              {gw.metadata.namespace && <span className="rd-tag">{gw.metadata.namespace}</span>}
-            </div>
-            <div className="rd-body">
-              <div>
-                Classe:{' '}
-                {gw.spec?.gatewayClassName ? <Lnk to={{ kind: 'GatewayClass', name: gw.spec.gatewayClassName }} onOpen={onOpen} /> : '—'}
+  const nodes: FlowNode[] = []
+  const edges: FlowEdge[] = []
+  nodes.push({
+    id: 'clients',
+    className: 'fn-clients',
+    dim: !hit('cliente', ...addrs.map((a) => a.value)),
+    content: (
+      <>
+        <div className="fn-head" data-drag>
+          <Icon name="network" />
+          <b>Tráfego de entrada / clientes</b>
+        </div>
+        <div className="fn-body">
+          {addrs.length ? (
+            addrs.map((a, i) => (
+              <div key={i} className="mono">
+                Endereço: {a.value}
               </div>
-              <div>Listeners: {listeners.length}</div>
-              <div>Rotas: {routes ? routes.length : '…'}</div>
-            </div>
-            <div className="rd-conds">
-              <GwConds list={gw.status?.conditions ?? []} />
-            </div>
-          </div>
-          <Arrow />
-
-          <div className="rd-row top">
-            {listeners.map((l) => {
-              const st = lstatus.get(l.name)
-              const active = only === l.name
-              return (
-                <div
-                  key={l.name}
-                  className={`rd-node rd-listener ${active ? 'active' : ''}`}
-                  role="button"
-                  title={active ? 'Mostrar as rotas de todos os listeners' : 'Mostrar só as rotas deste listener'}
-                  onClick={() => setOnly(active ? undefined : l.name)}
-                >
-                  <div className="rd-title">
-                    <Icon name="network" /> {l.name}
-                  </div>
-                  <div className="rd-body">
-                    <div>
-                      {l.protocol}:{l.port}
-                      {l.tls ? ` · TLS ${l.tls.mode ?? 'Terminate'}` : ''}
-                    </div>
-                    {l.hostname && <div className="mono">{l.hostname}</div>}
-                    <div>Rotas anexadas: {st?.attachedRoutes ?? '—'}</div>
-                  </div>
-                  <div className="rd-conds">
-                    <GwConds list={st?.conditions ?? []} />
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-          <Arrow />
-
-          <div className="rd-routes">
-            <div className="rd-routes-head">
-              <b>Rotas</b>
-              <span className="muted small">
-                {routes ? `${shown.length} de ${routes.length}` : 'procurando…'}
-                {only ? ` · listener ${only}` : ''}
-              </span>
-              <input className="search" placeholder="Filtrar por nome, namespace ou hostname" value={filter} onChange={(e) => setFilter(e.target.value)} />
-            </div>
-            {error && <div className="muted small">Algumas rotas não puderam ser lidas: {error}</div>}
-            <div className="rd-route-grid">
-              {shown.map(({ route, refs, status }) => {
-                const conds: any[] = status?.conditions ?? []
-                const bad = conds.some((c) => c.status !== 'True' && !NEGATIVE.has(c.type))
-                const backends = new Set((route.spec?.rules ?? []).flatMap((r: any) => (r.backendRefs ?? []).map((b: any) => `${b.namespace ?? route.metadata.namespace}/${b.name}`)))
-                const hosts: string[] = route.spec?.hostnames ?? []
-                return (
-                  <button
-                    key={route.metadata.uid}
-                    className={`rd-route ${bad ? 'bad' : conds.length ? 'good' : ''}`}
-                    title="Abrir a rota (ela tem o próprio diagrama)"
-                    onClick={() => onOpen?.({ kind: route.kind!, apiVersion: route.apiVersion, name: route.metadata.name, namespace: route.metadata.namespace })}
-                  >
-                    <span className="rd-route-name">
-                      <span className={`ctr-dot ${bad ? 'error' : conds.length ? 'ok' : 'warn'}`} />
-                      {route.metadata.name}
-                    </span>
-                    <span className="muted small">
-                      {route.kind} · {route.metadata.namespace}
-                    </span>
-                    {hosts.length > 0 && (
-                      <span className="mono small ellipsis" title={hosts.join('\n')}>
-                        {hosts[0]}
-                        {hosts.length > 1 ? ` +${hosts.length - 1}` : ''}
-                      </span>
-                    )}
-                    <span className="muted small">
-                      {backends.size} backend{backends.size === 1 ? '' : 's'} · {[...new Set(refs.flatMap((r) => listenersFor(r, listeners)))].join(', ')}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
+            ))
+          ) : (
+            <div className="muted">Nenhum endereço atribuído</div>
+          )}
+          <div className="fn-chips">
+            <span className="pod-chip plain">{total !== undefined ? `${fmtRps(total)} req/s` : <>req/s: <NA why={why} /></>}</span>
           </div>
         </div>
-      </div>
-      <div className="rd-legend small">
-        <span className="pod-chip ok">✓ True</span>
-        <span className="pod-chip error">✕ False</span>
-        <span className="pod-chip plain muted">Conflicted</span> sem conflito
-        <span className="ctr-dot ok" /> rota aceita
-        <span className="ctr-dot error" /> com problema
-        <span className="muted">Clique num listener para filtrar; numa rota para abrir.</span>
-      </div>
+      </>
+    )
+  })
+  nodes.push({
+    id: 'gw',
+    parent: 'clients',
+    className: 'fn-main',
+    width: 330,
+    dim: !hit(g.metadata.name, ns, 'gateway'),
+    content: (
+      <>
+        <div className="fn-head" data-drag>
+          <Icon name="gateway" />
+          <b className="ellipsis">Gateway: {g.metadata.name}</b>
+        </div>
+        <div className="fn-sub">Namespace: {ns}</div>
+        <div className="fn-body">
+          <div>
+            Classe: {g.spec?.gatewayClassName ? <Lnk to={{ kind: 'GatewayClass', name: g.spec.gatewayClassName }} onOpen={onOpen} /> : '—'}
+          </div>
+          {showConds && (
+            <div className="fn-row">
+              <span className="muted">Condições:</span>
+              <GwConds list={g.status?.conditions ?? []} />
+            </div>
+          )}
+          <div>
+            Listeners: {listeners.length} · Rotas: {live ? routes.length : '…'}
+          </div>
+          <div>Vazão: {total !== undefined ? `${fmtRps(total)} req/s` : <NA why={why} />}</div>
+        </div>
+      </>
+    )
+  })
+  edges.push({ id: 'e-clients-gw', from: 'clients', to: 'gw', flow: true, speed: flowSpeed(total), tone: addrs.length ? 'ok' : 'warn' })
+
+  // Rotas ligadas a cada listener; a rota fica embaixo do primeiro listener a que se liga.
+  const placed = new Set<string>()
+  for (const l of listeners) {
+    if (only && l.name !== only) continue
+    const st = lstatus.get(l.name)
+    const lid = `ls:${l.name}`
+    const mine = shownRoutes.filter(({ refs }) => refs.some((r) => listenersFor(r, listeners).includes(l.name)))
+    const bad = (st?.conditions ?? []).some((c: any) => (NEGATIVE.has(c.type) ? c.status === 'True' : c.status === 'False'))
+    nodes.push({
+      id: lid,
+      parent: 'gw',
+      className: `fn-listener ${only === l.name ? 'active' : ''}`,
+      dim: !hit(l.name, l.hostname, String(l.port), l.protocol),
+      content: (
+        <>
+          <div className="fn-head" data-drag>
+            <Icon name="network" />
+            <b>Listener {l.name}</b>
+            <button className="linkish small push" onClick={() => setOnly(only === l.name ? undefined : l.name)}>
+              {only === l.name ? 'ver todos' : 'só este'}
+            </button>
+          </div>
+          <div className="fn-body">
+            <div>
+              {l.protocol}:{l.port}
+              {l.tls ? ` · TLS ${l.tls.mode ?? 'Terminate'}` : ''}
+            </div>
+            {l.hostname && <div className="mono ellipsis">{l.hostname}</div>}
+            <div>Rotas anexadas: {st?.attachedRoutes ?? '—'}</div>
+            {showConds && <GwConds list={st?.conditions ?? []} />}
+          </div>
+        </>
+      )
+    })
+    edges.push({ id: `e-gw-${lid}`, from: 'gw', to: lid, flow: true, speed: flowSpeed(total), tone: bad ? 'error' : 'ok', label: `${l.protocol}:${l.port}` })
+    for (const { route, status } of mine) {
+      const rid = `rt:${route.metadata.uid}`
+      const rps = routeRps(route)
+      const acc = (status?.conditions ?? []).find((c: any) => c.type === 'Accepted')
+      const rbad = (status?.conditions ?? []).some((c: any) => c.status === 'False' && !NEGATIVE.has(c.type))
+      const rtone: FlowEdge['tone'] = !status ? 'warn' : rbad ? 'error' : 'ok'
+      const first = !placed.has(rid)
+      edges.push({ id: `e-${lid}-${rid}`, from: lid, to: rid, flow: first, speed: flowSpeed(hasTraffic ? (rps ?? 0) : undefined), tone: first ? rtone : 'idle' })
+      if (!first) continue
+      placed.add(rid)
+      const hosts: string[] = route.spec?.hostnames ?? []
+      nodes.push({
+        id: rid,
+        parent: lid,
+        className: `fn-route ${rbad ? 'bad' : ''}`,
+        dim: !hit(route.metadata.name, route.metadata.namespace, ...hosts),
+        content: (
+          <>
+            <div className="fn-head" data-drag>
+              <i className={`fn-dot ${rtone}`} />
+              <button
+                className="linkish ellipsis"
+                title="Abrir a rota (ela tem o próprio diagrama)"
+                onClick={link({ kind: route.kind!, apiVersion: route.apiVersion, name: route.metadata.name, namespace: route.metadata.namespace })}
+              >
+                {route.kind}: {route.metadata.name}
+              </button>
+            </div>
+            <div className="fn-sub">
+              Namespace: {route.metadata.namespace}
+              {acc ? (acc.status === 'True' ? ' · Accepted ✓' : ` · ${acc.reason || 'Não aceita'}`) : ' · sem status'}
+            </div>
+            <div className="fn-body">
+              {hosts.length > 0 && (
+                <div className="mono ellipsis" title={hosts.join('\n')}>
+                  {hosts[0]}
+                  {hosts.length > 1 ? ` +${hosts.length - 1}` : ''}
+                </div>
+              )}
+              <div>{rps !== undefined ? `${fmtRps(rps)} req/s` : <>req/s: <NA why={why} /></>}</div>
+            </div>
+          </>
+        )
+      })
+      if (showBackends) {
+        const seen = new Set<string>()
+        for (const s of svcRefsOf(route)) {
+          const sk = key(s.namespace, s.name)
+          if (seen.has(sk)) continue
+          seen.add(sk)
+          const sid = `${rid}:svc:${sk}`
+          const t = traffic?.services[sk]
+          const svc = live?.services.get(sk)
+          const sobj = svc instanceof Error ? undefined : svc
+          const pods = showPods && sobj ? (live?.pods.get(s.namespace) ?? []).filter((p) => selects(p.metadata.labels, sobj.spec?.selector)) : []
+          const ready = pods.filter((p) => podHealth(p) === 'ok').length
+          nodes.push({
+            id: sid,
+            parent: rid,
+            className: 'fn-service',
+            dim: !hit(s.name, s.namespace, 'service'),
+            content: (
+              <>
+                <div className="fn-head" data-drag>
+                  <Icon name="network" />
+                  <button className="linkish ellipsis" onClick={link({ kind: 'Service', apiVersion: 'v1', name: s.name, namespace: s.namespace })}>
+                    Service: {s.name}
+                    {s.port !== undefined ? `:${s.port}` : ''}
+                  </button>
+                </div>
+                <div className="fn-sub">
+                  Namespace: {s.namespace}
+                  {showPods && sobj ? ` · pods ${ready}/${pods.length}` : ''}
+                </div>
+                {t && (
+                  <div className="fn-body">
+                    {fmtRps(t.rps)} req/s{t.p50 !== undefined ? ` · p50 ${fmtMs(t.p50)}` : ''}
+                  </div>
+                )}
+                {svc instanceof Error && <div className="fn-body error small">Service não encontrado</div>}
+              </>
+            )
+          })
+          edges.push({ id: `e-${rid}-${sid}`, from: rid, to: sid, flow: true, speed: flowSpeed(hasTraffic ? (t?.rps ?? 0) : undefined), tone: svc instanceof Error ? 'error' : 'ok' })
+          if (showPods) addPodNodes(nodes, edges, sid, pods, live, hit, link)
+        }
+      }
+    }
+  }
+
+  return (
+    <div className="topo">
+      <aside className="topo-side">
+        <div className="topo-title">
+          <b>Gateway: {g.metadata.name}</b>
+          {ns && <span className="rd-tag">Namespace: {ns}</span>}
+        </div>
+        <div className="topo-card">
+          <span className="muted">Criado</span>
+          <div>
+            há {age(g.metadata.creationTimestamp)} ({g.metadata.creationTimestamp ? new Date(g.metadata.creationTimestamp).toLocaleString('pt-BR') : '—'})
+          </div>
+        </div>
+        <div className="topo-card">
+          <span className="muted">Gateway Class</span>
+          <div>{g.spec?.gatewayClassName ?? '—'}</div>
+        </div>
+        <div className="topo-card">
+          <span className="muted">Endereços</span>
+          {addrs.length ? addrs.map((a, i) => <div key={i} className="mono">{a.value}</div>) : <div className="muted">—</div>}
+        </div>
+        {showAnnotations && (
+          <div className="topo-card">
+            <span className="muted">Annotations</span>
+            {annotations.map(([k, v]) => (
+              <div key={k} className="mono ellipsis" title={`${k}=${v}`}>
+                {k}={v}
+              </div>
+            ))}
+            {g.metadata.annotations?.['kubectl.kubernetes.io/last-applied-configuration'] && <div className="mono ellipsis muted">kubectl.kubernetes.io/last-applied-configuration</div>}
+            {!annotations.length && !g.metadata.annotations?.['kubectl.kubernetes.io/last-applied-configuration'] && <div className="muted">—</div>}
+          </div>
+        )}
+        {showConds && (
+          <div className="topo-card">
+            <span className="muted">Condições</span>
+            <GwConds list={g.status?.conditions ?? []} />
+          </div>
+        )}
+        <div className="topo-card">
+          <span className="muted">Listeners</span>
+          {listeners.map((l) => (
+            <button key={l.name} className={`linkish topo-listener ${only === l.name ? 'on' : ''}`} onClick={() => setOnly(only === l.name ? undefined : l.name)}>
+              {l.name} · {l.protocol}:{l.port} · {lstatus.get(l.name)?.attachedRoutes ?? '—'} rotas
+            </button>
+          ))}
+          {only && <div className="muted small">Mostrando só o listener {only}.</div>}
+        </div>
+        <div className="topo-card">
+          <span className="muted">Rotas</span>
+          <div>
+            {live ? `${shownRoutes.length} de ${routes.length}` : 'procurando em todos os namespaces…'}
+            {live && routes.some((r) => !r.status) ? <span className="warn"> · {routes.filter((r) => !r.status).length} sem status</span> : null}
+          </div>
+          {live?.routesError && <div className="muted small">Algumas rotas não puderam ser lidas: {live.routesError}</div>}
+        </div>
+        <div className="topo-card">
+          <span className="muted">Fontes de métricas</span>
+          <div className={hasTraffic ? 'ok' : 'muted'}>Tráfego: {why ?? 'carregando…'}</div>
+          {showPods && <div className={live?.usageError ? 'muted' : 'ok'}>CPU: {live?.usageError ?? (live ? 'metrics-server' : 'carregando…')}</div>}
+        </div>
+        <div className="topo-toggles">
+          <Toggle on={showTraffic} label="Tráfego ao vivo" onChange={setShowTraffic} />
+          <RefreshSelect every={every} onChange={setEvery} />
+          <Toggle on={showBackends} label="Services" onChange={setShowBackends} title="Mostra os services de cada rota" />
+          <Toggle
+            on={showPods}
+            label="Pods"
+            onChange={(v) => {
+              setShowPods(v)
+              if (v) setShowBackends(true)
+            }}
+            title="Mostra os pods de cada service (com muitas rotas o desenho fica grande)"
+          />
+          <Toggle on={showAnnotations} label="Annotations" onChange={setShowAnnotations} />
+          <Toggle on={showConds} label="Condições" onChange={setShowConds} />
+        </div>
+      </aside>
+      <FlowCanvas
+        nodes={nodes}
+        edges={edges}
+        animate={showTraffic}
+        layoutKey={`${g.metadata.uid}:${showBackends}:${showPods}:${only ?? ''}:${live ? 'ok' : 'wait'}`}
+        onExport={exportPng}
+        toolbar={
+          <LiveBar
+            title="Topologia dinâmica do gateway"
+            every={every}
+            at={live?.at}
+            loading={loading}
+            error={error}
+            filter={filter}
+            onFilter={setFilter}
+            onRefresh={() => void refresh()}
+          />
+        }
+      />
     </div>
   )
 }

@@ -2,6 +2,12 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.4.7 — 24/12/2026
+
+- Gateway API: os diagramas do HTTP Route e do Gateway agora são dinâmicos. Cartões em cascata ligados por curvas com fluxo animado e cor pela saúde; arrastar cartões e a vista, zoom, enquadrar, organizar, tela cheia e exportar PNG. Painel lateral com os dados do objeto e chaves para tráfego ao vivo, atualização automática (5, 10 ou 30 s), backends e pods, annotations e condições.
+- Métricas reais nos diagramas: CPU dos pods pelo metrics-server; req/s, latência e erros 5xx pelas métricas do Istio no Prometheus do cluster. Sem fonte, o valor aparece como "n/d" com o motivo.
+- Namespace: o seletor do topo aceita vários namespaces ao mesmo tempo, com busca e "Todos os namespaces". Vale para as listas de recursos, Aplicações e Helm Releases.
+
 ## 0.4.6 — 24/12/2026
 
 - Gateway API: o detalhe do Gateway mostra Gateway Class com link, endereços, condições em selos, um bloco por listener (protocolo, porta, hostname, rotas anexadas, namespaces permitidos, modo TLS, certificados com link e condições) e a tabela das rotas de todos os namespaces ligadas a ele. Conflicted aparece apagado quando é False, que é o estado bom.

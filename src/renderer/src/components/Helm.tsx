@@ -29,7 +29,7 @@ function splitChart(chart: string): { name: string; version: string } {
 
 // ───────────────────────── Releases ─────────────────────────
 
-export function HelmReleases({ namespace, refreshKey }: { namespace: string; refreshKey: number }) {
+export function HelmReleases({ namespace, nsFilter, refreshKey }: { namespace: string; nsFilter?: string[]; refreshKey: number }) {
   const [items, setItems] = useState<HelmRelease[] | null>(null)
   const [error, setError] = useState<string>()
   const [filter, setFilter] = useState('')
@@ -51,9 +51,10 @@ export function HelmReleases({ namespace, refreshKey }: { namespace: string; ref
   const rows = useMemo(() => {
     const q = filter.trim().toLowerCase()
     return (items ?? [])
+      .filter((r) => !nsFilter || nsFilter.includes(r.namespace))
       .filter((r) => !q || [r.name, r.namespace, r.chart].some((s) => s.toLowerCase().includes(q)))
       .sort((a, b) => a.name.localeCompare(b.name))
-  }, [items, filter])
+  }, [items, filter, nsFilter])
 
   const reload = () => setTick((t) => t + 1)
 

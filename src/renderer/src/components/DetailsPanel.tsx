@@ -292,8 +292,8 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod, onOp
         {tab === 'yaml' && <YamlEditor refObj={ref} onSaved={onChanged} />}
         {tab === 'metricas' && isPod && <PodMetrics pod={obj} />}
         {tab === 'eventos' && <Events refObj={ref} />}
-        {tab === 'diagrama' && isGateway(kind) && <GatewayDiagram gw={obj} onOpen={onOpenObject} />}
-        {tab === 'diagrama' && isGatewayRoute(kind) && <RouteDiagram route={obj} kind={kind.kind} onOpen={onOpenObject} />}
+        {tab === 'diagrama' && isGateway(kind) && <GatewayDiagram gw={obj} apiVersion={kind.apiVersion} onOpen={onOpenObject} />}
+        {tab === 'diagrama' && isGatewayRoute(kind) && <RouteDiagram route={obj} kind={kind.kind} apiVersion={kind.apiVersion} onOpen={onOpenObject} />}
         {tab === 'logs' && isPod && (
           <LogsView pod={obj} container={podContainer.logs} onContainer={(c) => setPodContainer({ ...podContainer, logs: c })} />
         )}

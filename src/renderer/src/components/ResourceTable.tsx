@@ -8,6 +8,8 @@ import { Icon } from './icons'
 interface Props {
   kind: ResourceKind
   namespace: string
+  /** Vários namespaces marcados: a lista junta os itens de cada um. */
+  nsFilter?: string[]
   selectedUid?: string
   refreshKey: number
   onSelect(o: KubeObject): void
@@ -47,7 +49,7 @@ function parseMemory(q?: string): number {
   return parseFloat(m[1]) * (u[m[2]] ?? 1)
 }
 
-export function ResourceTable({ kind, namespace, selectedUid, refreshKey, onSelect, onCreate, footer }: Props) {
+export function ResourceTable({ kind, namespace, nsFilter, selectedUid, refreshKey, onSelect, onCreate, footer }: Props) {
   const [items, setItems] = useState<KubeObject[] | null>(null)
   const [metrics, setMetrics] = useState<Map<string, PodMetric>>(new Map())
   const [nodeMetrics, setNodeMetrics] = useState<Map<string, { cpu: number; memory: number }>>(new Map())
@@ -65,12 +67,13 @@ export function ResourceTable({ kind, namespace, selectedUid, refreshKey, onSele
     if (kind.missing) return
     const load = async () => {
       try {
-        const list = await kube().list(kind.apiVersion, kind.kind, ns)
+        const many = kind.namespaced && nsFilter?.length ? nsFilter : undefined
+        const list = many ? (await Promise.all(many.map((n) => kube().list(kind.apiVersion, kind.kind, n)))).flat() : await kube().list(kind.apiVersion, kind.kind, ns)
         if (!alive) return
         setItems(list)
         setError(undefined)
         if (kind.kind === 'Pod') {
-          const m = await kube().podMetrics(ns)
+          const m = many ? (await Promise.all(many.map((n) => kube().podMetrics(n).catch(() => [])))).flat() : await kube().podMetrics(ns)
           if (alive) setMetrics(new Map(m.map((x) => [`${x.namespace}/${x.name}`, x])))
         }
         if (kind.kind === 'Node') {
@@ -87,7 +90,7 @@ export function ResourceTable({ kind, namespace, selectedUid, refreshKey, onSele
       alive = false
       clearInterval(timer)
     }
-  }, [kind, namespace, refreshKey])
+  }, [kind, namespace, nsFilter?.join(','), refreshKey])
 
   const columns = useMemo(() => {
     const cols = [{ title: 'Nome', value: (o: KubeObject) => o.metadata.name } as (typeof kind.columns)[number], ...kind.columns]
@@ -134,7 +137,7 @@ export function ResourceTable({ kind, namespace, selectedUid, refreshKey, onSele
 
   const rowKey = (o: KubeObject) => o.metadata.uid ?? `${o.metadata.namespace}/${o.metadata.name}`
   const [checked, setChecked] = useState<Set<string>>(new Set())
-  useEffect(() => setChecked(new Set()), [kind, namespace])
+  useEffect(() => setChecked(new Set()), [kind, namespace, nsFilter?.join(',')])
 
   const rows = useMemo(() => {
     if (!items) return []

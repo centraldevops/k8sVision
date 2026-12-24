@@ -46,6 +46,8 @@ const api: KubeApi = {
   appMetrics: (app) => ipcRenderer.invoke('apps:metrics', app),
   podMetrics: (ns) => ipcRenderer.invoke('cluster:podMetrics', ns),
   podHistory: (namespace, pod, hours) => ipcRenderer.invoke('pod:history', namespace, pod, hours),
+  serviceTraffic: (services) => ipcRenderer.invoke('traffic:services', services),
+  exportPng: (rect, suggestedName) => ipcRenderer.invoke('diagram:exportPng', rect, suggestedName),
 
   startLogs: (opts) => ipcRenderer.invoke('logs:start', opts),
   stopLogs: (id) => ipcRenderer.invoke('logs:stop', id),

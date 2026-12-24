@@ -224,6 +224,24 @@ export interface WorkloadSummary {
   services: number
 }
 
+export interface TrafficSample {
+  /** Requisições por segundo (média dos últimos 2 minutos). */
+  rps: number
+  /** Fração de respostas 5xx (0 a 1). */
+  errorRate?: number
+  /** Latência mediana em milissegundos. */
+  p50?: number
+}
+
+export interface ServiceTraffic {
+  source: 'istio' | 'none'
+  detail: string
+  /** Chave "namespace/service". */
+  services: Record<string, TrafficSample>
+  /** Chave "namespace/pod". */
+  pods: Record<string, TrafficSample>
+}
+
 export interface PodMetric {
   namespace: string
   name: string
@@ -380,6 +398,10 @@ export interface KubeApi {
   podMetrics(namespace?: string): Promise<PodMetric[]>
   /** CPU, memória, rede e disco de um pod nas últimas horas (Prometheus do cluster). */
   podHistory(namespace: string, pod: string, hours: number): Promise<PodHistory>
+  /** Tráfego (req/s, erros, latência) dos services pelas métricas do Istio no Prometheus. */
+  serviceTraffic(services: { namespace: string; name: string }[]): Promise<ServiceTraffic>
+  /** Salva como PNG a área da janela indicada (em pixels CSS). Devolve o caminho, ou nada se cancelado. */
+  exportPng(rect: { x: number; y: number; width: number; height: number }, suggestedName: string): Promise<string | undefined>
   // Logs (stream)
   startLogs(opts: { id?: string; namespace: string; pod: string; container: string; tailLines?: number; previous?: boolean; timestamps?: boolean }): Promise<string>
   stopLogs(id: string): Promise<void>

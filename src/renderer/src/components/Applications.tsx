@@ -37,7 +37,7 @@ export function TechBadge({ tech, size = 26 }: { tech: Tech; size?: number }) {
  * Ao abrir uma aplicação, mostra os gráficos da última hora (Prometheus do cluster)
  * e, para Java, heap, GC e threads quando a aplicação expõe essas métricas.
  */
-export function Applications({ namespace, refreshKey }: { namespace: string; refreshKey: number }) {
+export function Applications({ namespace, nsFilter, refreshKey }: { namespace: string; nsFilter?: string[]; refreshKey: number }) {
   const [apps, setApps] = useState<AppInfo[]>()
   const [error, setError] = useState<string>()
   const [tech, setTech] = useState<Tech | 'all'>('all')
@@ -62,8 +62,12 @@ export function Applications({ namespace, refreshKey }: { namespace: string; ref
 
   const isSystem = (ns: string) => /^(kube-|cattle-|calico|tigera|metallb|ingress-nginx|cert-manager|longhorn|fleet-|rancher|local-path|lens-|trivy-)/.test(ns) || ns === 'default'
   const scoped = useMemo(
-    () => (apps ?? []).filter((a) => (!namespace || a.namespace === namespace) && (!hideSystem || namespace || !isSystem(a.namespace))),
-    [apps, namespace, hideSystem]
+    () =>
+      (apps ?? []).filter(
+        (a) =>
+          (!namespace || a.namespace === namespace) && (!nsFilter || nsFilter.includes(a.namespace)) && (!hideSystem || namespace || nsFilter || !isSystem(a.namespace))
+      ),
+    [apps, namespace, nsFilter, hideSystem]
   )
   const shown = scoped.filter(
     (a) => (tech === 'all' || a.tech === tech) && (!search || `${a.namespace} ${a.name} ${a.image}`.toLowerCase().includes(search.toLowerCase()))
@@ -94,7 +98,7 @@ export function Applications({ namespace, refreshKey }: { namespace: string; ref
           <div className="ov-card-head">
             <span>Tecnologias</span>
             <div className="at-tools">
-              {!namespace && (
+              {!namespace && !nsFilter && (
                 <label className="small">
                   <input type="checkbox" checked={hideSystem} onChange={(e) => setHideSystem(e.target.checked)} /> ocultar namespaces do sistema
                 </label>

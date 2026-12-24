@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,7 +11,7 @@ import { StreamManager } from './streams'
 import { TerminalManager } from './terminal'
 import { AiTools } from './aitools'
 import { History } from './history'
-import { appMetrics, listApplications, podHistory } from './apps'
+import { appMetrics, listApplications, podHistory, serviceTraffic } from './apps'
 
 // Apps abertos pelo Finder/Dock não herdam o PATH do terminal. Plugins de autenticação
 // (aws, gke-gcloud-auth-plugin, kubelogin...) normalmente ficam nestas pastas.
@@ -177,6 +177,30 @@ function registerIpc(): void {
     return podHistory(kube.kc, kube.currentKey() ?? '', namespace, pod, hours)
   })
   handle('cluster:podMetrics', (_e, ns?: string) => kube.podMetrics(ns))
+  handle('traffic:services', (_e, services: { namespace: string; name: string }[]) => {
+    // Os nomes entram na consulta do Prometheus: aceita só nomes válidos do Kubernetes.
+    const dns = /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/
+    if (!Array.isArray(services) || services.length > 200 || !services.every((s) => dns.test(s?.namespace) && dns.test(s?.name))) {
+      throw new Error('Lista de services inválida')
+    }
+    return serviceTraffic(kube.kc, kube.currentKey() ?? '', services)
+  })
+  handle('diagram:exportPng', async (e, rect: { x: number; y: number; width: number; height: number }, suggestedName: string) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (!win) return undefined
+    const r = Object.fromEntries(['x', 'y', 'width', 'height'].map((k) => [k, Math.max(0, Math.round(Number((rect as any)?.[k]) || 0))])) as typeof rect
+    if (r.width < 10 || r.height < 10) throw new Error('Área inválida para exportar')
+    const img = await win.webContents.capturePage(r)
+    const name = String(suggestedName || 'diagrama').replace(/[^\w.-]+/g, '-').slice(0, 80)
+    const res = await dialog.showSaveDialog(win, {
+      title: 'Exportar diagrama',
+      defaultPath: join(app.getPath('downloads'), `${name}.png`),
+      filters: [{ name: 'Imagem PNG', extensions: ['png'] }]
+    })
+    if (res.canceled || !res.filePath) return undefined
+    writeFileSync(res.filePath, img.toPNG())
+    return res.filePath
+  })
 
   handle('logs:start', (e, opts: Parameters<KubeApi['startLogs']>[0]) => streams.startLogs(e.sender, opts))
   handle('logs:stop', (_e, id: string) => streams.stopLogs(id))

@@ -1,3 +1,4 @@
+import { NamespacePicker } from './components/NamespacePicker'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ContextInfo, KubeconfigSourceInfo } from '@shared/api'
 import { kindFromCrd, resolveCatalog, RESOURCES, type KubeObject, type ResourceKind } from '@shared/resources'
@@ -61,7 +62,12 @@ function Main() {
   const [current, setCurrent] = useState<string>()
   const currentCtx = contexts.find((c) => c.id === current)
   const [namespaces, setNamespaces] = useState<string[]>([])
-  const [namespace, setNamespace] = useState('')
+  // Namespaces marcados no seletor do topo; nenhum = todos. Com um só, as listas são pedidas
+  // já filtradas ao cluster; com vários, cada tela junta e filtra os marcados.
+  const [selNs, setSelNs] = useState<string[]>([])
+  const namespace = selNs.length === 1 ? selNs[0] : ''
+  const nsFilter = selNs.length > 1 ? selNs : undefined
+  const setNamespace = (n: string) => setSelNs(n ? [n] : [])
   const [crdKinds, setCrdKinds] = useState<ResourceKind[]>([])
   const [baseKinds, setBaseKinds] = useState<ResourceKind[]>(RESOURCES)
   const [view, setView] = useState<View>({ type: 'overview' })
@@ -186,11 +192,11 @@ function Main() {
   // Informa ao processo principal o que está na tela, para a IA (MCP) saber o contexto.
   useEffect(() => {
     kube().ai.reportState({
-      namespace: namespace || undefined,
+      namespace: namespace || (nsFilter ? nsFilter.join(',') : undefined),
       view: view.type === 'resource' ? view.kind.label : view.type,
       selected: selected ? { kind: selected.kind, name: selected.metadata.name, namespace: selected.metadata.namespace } : undefined
     })
-  }, [namespace, view, selected])
+  }, [selNs, view, selected])
   // A IA pediu para abrir uma tela (ferramenta abrir_no_app do MCP).
   useEffect(
     () =>
@@ -255,15 +261,7 @@ function Main() {
           <button className="palette-btn" onClick={() => setPaletteOpen(true)} title="Paleta de comandos">
             🔍 Buscar ações <kbd>Ctrl K</kbd>
           </button>
-          <label className="ns-picker">
-            Namespace
-            <select value={namespace} onChange={(e) => setNamespace(e.target.value)}>
-              <option value="">Todos</option>
-              {namespaces.map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </select>
-          </label>
+          <NamespacePicker namespaces={namespaces} selected={selNs} onChange={setSelNs} />
           <button onClick={() => setRefreshKey((k) => k + 1)} title="Atualizar">
             ⟳ Atualizar
           </button>
@@ -309,7 +307,7 @@ function Main() {
               <div className="primary-pane">
                 {view.type === 'overview' && <Overview refreshKey={refreshKey} onOpen={(r) => void openObject(r)} />}
                 {view.type === 'portforwards' && <PortForwards />}
-                {view.type === 'apps' && <Applications namespace={namespace} refreshKey={refreshKey} />}
+                {view.type === 'apps' && <Applications namespace={namespace} nsFilter={nsFilter} refreshKey={refreshKey} />}
                 {view.type === 'security' && <Security tab={view.tab} refreshKey={refreshKey} />}
                 {view.type === 'settings' && (
                   <div className="prefs-scroll">
@@ -317,12 +315,13 @@ function Main() {
                     <AiSettings onChanged={() => void loadAi()} />
                   </div>
                 )}
-                {view.type === 'helm-releases' && <HelmReleases namespace={namespace} refreshKey={refreshKey} />}
+                {view.type === 'helm-releases' && <HelmReleases namespace={namespace} nsFilter={nsFilter} refreshKey={refreshKey} />}
                 {view.type === 'helm-charts' && <HelmCharts namespaces={namespaces} namespace={namespace} />}
                 {view.type === 'resource' && (
                   <ResourceTable
                     kind={view.kind}
                     namespace={namespace}
+                    nsFilter={nsFilter}
                     refreshKey={refreshKey}
                     selectedUid={selected?.metadata.uid}
                     onSelect={setSelected}

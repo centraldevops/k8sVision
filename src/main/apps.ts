@@ -1,7 +1,7 @@
 import * as https from 'node:https'
 import * as http from 'node:http'
 import * as k8s from '@kubernetes/client-node'
-import type { AppInfo, AppMetrics, JvmSample, PodHistory, Series, Tech } from '@shared/api'
+import type { AppInfo, AppMetrics, JvmSample, PodHistory, Series, ServiceTraffic, Tech } from '@shared/api'
 import { parseCpu, parseMemory } from './kube'
 import { sampleJvm } from './jvmstat'
 import { detect } from '@shared/tech'
@@ -412,4 +412,69 @@ export async function podHistory(kc: k8s.KubeConfig, key: string, namespace: str
     q(`sum(rate(container_fs_writes_bytes_total{${ctr}}[${win}]))`)
   ])
   return { source: 'prometheus', detail: `Prometheus ${prom.label}`, cpu, memory, netRx, netTx, fsRead, fsWrite }
+}
+
+/**
+ * Tráfego dos services pelas métricas do Istio no Prometheus (istio_requests_total e
+ * istio_request_duration_milliseconds): req/s, taxa de erro 5xx e latência p50 por service e por pod.
+ * Sem Prometheus ou sem métricas do Istio, devolve source 'none' e o motivo: nunca inventa números.
+ */
+export async function serviceTraffic(kc: k8s.KubeConfig, key: string, services: { namespace: string; name: string }[]): Promise<ServiceTraffic> {
+  if (!services.length) return { source: 'none', detail: 'Nenhum service para medir', services: {}, pods: {} }
+  const prom = await findPrometheus(kc, key)
+  if (!prom) return { source: 'none', detail: 'Nenhum Prometheus encontrado no cluster', services: {}, pods: {} }
+  const q = async (query: string): Promise<any[] | undefined> => {
+    try {
+      const r = JSON.parse(await apiGet(kc, `${prom.path}/api/v1/query?${new URLSearchParams({ query })}`, 12000))
+      return r?.status === 'success' ? (r.data?.result ?? []) : undefined
+    } catch {
+      return undefined
+    }
+  }
+  const rx = (vals: string[]) => [...new Set(vals)].map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\\\$&')).join('|')
+  const sel = (reporter: string) =>
+    `reporter="${reporter}",destination_service_namespace=~"${rx(services.map((s) => s.namespace))}",destination_service_name=~"${rx(services.map((s) => s.name))}"`
+  // O sidecar do destino é a fonte mais precisa; sem ele (pods fora da malha), usa o que o cliente/gateway reportou.
+  let reporter = 'destination'
+  let rps = await q(`sum by (destination_service_namespace, destination_service_name) (rate(istio_requests_total{${sel(reporter)}}[2m]))`)
+  if (rps === undefined) return { source: 'none', detail: `Não foi possível consultar o Prometheus ${prom.label}`, services: {}, pods: {} }
+  if (!rps.length) {
+    reporter = 'source'
+    rps = (await q(`sum by (destination_service_namespace, destination_service_name) (rate(istio_requests_total{${sel(reporter)}}[2m]))`)) ?? []
+  }
+  if (!rps.length) {
+    const any = await q('count(istio_requests_total)')
+    const detail = any?.length ? 'Sem tráfego recente registrado pelo Istio para estes services' : `O Prometheus ${prom.label} não tem métricas do Istio (istio_requests_total)`
+    return { source: any?.length ? 'istio' : 'none', detail, services: {}, pods: {} }
+  }
+  const s = sel(reporter)
+  const [errs, p50, podRps, podP50] = await Promise.all([
+    q(`sum by (destination_service_namespace, destination_service_name) (rate(istio_requests_total{${s},response_code=~"5.."}[2m]))`),
+    q(`histogram_quantile(0.5, sum by (le, destination_service_namespace, destination_service_name) (rate(istio_request_duration_milliseconds_bucket{${s}}[2m])))`),
+    reporter === 'destination' ? q(`sum by (namespace, pod) (rate(istio_requests_total{${s}}[2m]))`) : Promise.resolve(undefined),
+    reporter === 'destination'
+      ? q(`histogram_quantile(0.5, sum by (le, namespace, pod) (rate(istio_request_duration_milliseconds_bucket{${s}}[2m])))`)
+      : Promise.resolve(undefined)
+  ])
+  const num = (r: any) => {
+    const v = Number(r?.value?.[1])
+    return Number.isFinite(v) ? v : undefined
+  }
+  const out: ServiceTraffic = { source: 'istio', detail: `Istio no Prometheus ${prom.label}`, services: {}, pods: {} }
+  const svcKey = (m: any) => `${m.destination_service_namespace}/${m.destination_service_name}`
+  for (const r of rps) out.services[svcKey(r.metric)] = { rps: num(r) ?? 0 }
+  for (const r of errs ?? []) {
+    const e = out.services[svcKey(r.metric)]
+    if (e && e.rps > 0) e.errorRate = (num(r) ?? 0) / e.rps
+  }
+  for (const r of p50 ?? []) {
+    const e = out.services[svcKey(r.metric)]
+    if (e) e.p50 = num(r)
+  }
+  for (const r of podRps ?? []) if (r.metric?.pod) out.pods[`${r.metric.namespace}/${r.metric.pod}`] = { rps: num(r) ?? 0 }
+  for (const r of podP50 ?? []) {
+    const e = out.pods[`${r.metric?.namespace}/${r.metric?.pod}`]
+    if (e) e.p50 = num(r)
+  }
+  return out
 }
