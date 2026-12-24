@@ -6,6 +6,8 @@ import type { ReactNode } from 'react'
 
 export type IconName =
   | 'chart'
+  | 'diagram'
+  | 'gateway'
   | 'restart'
   | 'copy'
   | 'pencil'
@@ -39,6 +41,24 @@ export type IconName =
   | 'apps'
 
 const PATHS: Record<IconName, ReactNode> = {
+  // Veleiro: mastro, vela grande, vela menor e casco. Representa o gateway.
+  gateway: (
+    <>
+      <path d="M12 2.5v14" />
+      <path d="M12 3.5L5 15.5h7" />
+      <path d="M13.5 7.5l5 8h-5z" />
+      <path d="M3.5 18.5h17l-2.2 3h-12.6z" />
+    </>
+  ),
+  // Uma caixa no alto ligada a duas caixas embaixo.
+  diagram: (
+    <>
+      <rect x="8.5" y="3" width="7" height="5" rx="1" />
+      <rect x="3" y="16" width="7" height="5" rx="1" />
+      <rect x="14" y="16" width="7" height="5" rx="1" />
+      <path d="M12 8v4M6.5 16v-4h11v4" />
+    </>
+  ),
   // Eixos com uma linha de série subindo.
   chart: (
     <>

@@ -337,6 +337,7 @@ function Main() {
                   object={selected}
                   onClose={() => setSelected(undefined)}
                   onChanged={() => setRefreshKey((k) => k + 1)}
+                  onOpenObject={(r) => void openObject(r)}
                   onOpenPod={(pod) => {
                     const pods = kinds.find((k) => k.id === 'pods')
                     if (!pods) return

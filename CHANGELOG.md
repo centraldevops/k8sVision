@@ -2,6 +2,12 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.4.5 — 24/12/2026
+
+- Gateway API: o detalhe das rotas mostra namespace, hostnames, condições em selos, a tabela de gateways (parent refs) com o estado de cada um e as regras, com correspondências, filtros e backends com porta e peso. Gateway, Service e namespace abrem o detalhe ao clicar.
+- Gateway API: nova aba Diagrama, com ícone de veleiro, que desenha o caminho do tráfego da rota: cliente, gateways e listeners, a rota, as regras, os Services e os pods com a saúde de cada um. Tem zoom, tela cheia e legenda.
+- O namespace aparece com link no resumo de todos os recursos.
+
 ## 0.4.4 — 23/12/2026
 
 - Pods: novo detalhe do pod com cartões de status, uso de CPU e memória, infraestrutura, lista de contêineres com barras de uso, metadados, condições e últimos eventos.
