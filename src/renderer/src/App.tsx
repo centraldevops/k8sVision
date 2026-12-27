@@ -307,7 +307,7 @@ function Main() {
               <div className="primary-pane">
                 {view.type === 'overview' && <Overview refreshKey={refreshKey} onOpen={(r) => void openObject(r)} />}
                 {view.type === 'portforwards' && <PortForwards />}
-                {view.type === 'apps' && <Applications namespace={namespace} nsFilter={nsFilter} refreshKey={refreshKey} />}
+                {view.type === 'apps' && <Applications namespace={namespace} nsFilter={nsFilter} refreshKey={refreshKey} onOpenPod={(ns, name) => void openObject({ kind: 'Pod', apiVersion: 'v1', name, namespace: ns })} />}
                 {view.type === 'security' && <Security tab={view.tab} refreshKey={refreshKey} />}
                 {view.type === 'settings' && (
                   <div className="prefs-scroll">

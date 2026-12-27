@@ -2,6 +2,12 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.4.8 — 27/12/2026
+
+- Aplicações: novo modo Constelações, padrão da página. Cada namespace é um aglomerado e cada pod uma bolha cuja cor e tamanho mostram o consumo real de CPU ou memória contra o limit do contêiner principal (request na falta dele): verde abaixo de 60%, laranja de 60% a 85%, vermelho acima de 85%, fora de Running ou com mais de 5 reinícios em 24 h. Sem metrics-server, as bolhas ficam cinza com aviso.
+- Card do pod ao clicar na bolha (namespace, nó, CPU, memória, reinícios, status, idade) com Describe no formato do kubectl describe, com busca e copiar; valores de variáveis sensíveis ficam ocultos.
+- Alerta de risco de OOMKill, zoom, arrastar, enquadrar, foco por namespace, atualização a cada 10, 15 ou 30 s sem mudar as posições, e seletor Cards | Constelações para voltar à tela anterior.
+
 ## 0.4.7 — 24/12/2026
 
 - Gateway API: os diagramas do HTTP Route e do Gateway agora são dinâmicos. Cartões em cascata ligados por curvas com fluxo animado e cor pela saúde; arrastar cartões e a vista, zoom, enquadrar, organizar, tela cheia e exportar PNG. Painel lateral com os dados do objeto e chaves para tráfego ao vivo, atualização automática (5, 10 ou 30 s), backends e pods, annotations e condições.

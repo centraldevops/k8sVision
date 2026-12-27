@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AppInfo, AppMetrics, JvmSample, Series, Tech } from '@shared/api'
 import { errorText, formatBytes, formatCores, kube } from '../util'
 import { Icon } from './icons'
+import { ConstellationView } from './constellation/ConstellationView'
 
 /** Selo próprio de cada tecnologia: só texto e cor, sem logotipos de terceiros. */
 export const TECH: Record<Tech, { label: string; short: string; color: string }> = {
@@ -37,7 +38,22 @@ export function TechBadge({ tech, size = 26 }: { tech: Tech; size?: number }) {
  * Ao abrir uma aplicação, mostra os gráficos da última hora (Prometheus do cluster)
  * e, para Java, heap, GC e threads quando a aplicação expõe essas métricas.
  */
-export function Applications({ namespace, nsFilter, refreshKey }: { namespace: string; nsFilter?: string[]; refreshKey: number }) {
+export function Applications({
+  namespace,
+  nsFilter,
+  refreshKey,
+  onOpenPod
+}: {
+  namespace: string
+  nsFilter?: string[]
+  refreshKey: number
+  onOpenPod?(ns: string, name: string): void
+}) {
+  const [view, setViewState] = useState<'stars' | 'cards'>(() => (localStorage.getItem('k8svision.apps.view') === 'cards' ? 'cards' : 'stars'))
+  const setView = (v: 'stars' | 'cards') => {
+    setViewState(v)
+    localStorage.setItem('k8svision.apps.view', v)
+  }
   const [apps, setApps] = useState<AppInfo[]>()
   const [error, setError] = useState<string>()
   const [tech, setTech] = useState<Tech | 'all'>('all')
@@ -80,6 +96,38 @@ export function Applications({ namespace, nsFilter, refreshKey }: { namespace: s
   const counts = ORDER.map((t) => [t, scoped.filter((a) => a.tech === t).length] as const).filter(([, n]) => n > 0)
   const selected = apps?.find((a) => keyOf(a) === open)
 
+  const viewSwitch = (
+    <div className="seg-switch" role="group" aria-label="Visualização">
+      <button className={view === 'cards' ? 'on' : ''} onClick={() => setView('cards')}>
+        Cards
+      </button>
+      <button className={view === 'stars' ? 'on' : ''} onClick={() => setView('stars')}>
+        Constelações
+      </button>
+    </div>
+  )
+
+  if (view === 'stars') {
+    const nsList = namespace ? [namespace] : nsFilter
+    return (
+      <div className="apps-stars">
+        <div className="apps-stars-bar">
+          <Icon name="apps" size={18} />
+          <h2>Aplicações</h2>
+          {viewSwitch}
+          <span className="push" />
+          {!nsList && (
+            <label className="small">
+              <input type="checkbox" checked={hideSystem} onChange={(e) => setHideSystem(e.target.checked)} /> ocultar namespaces do sistema
+            </label>
+          )}
+          <input className="at-search" placeholder="Buscar aplicação ou imagem…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </div>
+        <ConstellationView namespaces={nsList} hideSystem={hideSystem} isSystem={isSystem} search={search} refreshKey={refreshKey} onOpenPod={onOpenPod} />
+      </div>
+    )
+  }
+
   if (error) return <div className="pad"><div className="error-box">{error}</div></div>
   if (!apps) return <div className="muted pad">Analisando as aplicações do cluster…</div>
 
@@ -89,6 +137,7 @@ export function Applications({ namespace, nsFilter, refreshKey }: { namespace: s
         <div className="sec-title">
           <Icon name="apps" size={20} />
           <h2>Aplicações</h2>
+          {viewSwitch}
           <span className="muted small">
             {scoped.length} aplicações em {new Set(scoped.map((a) => a.namespace)).size} namespaces
           </span>

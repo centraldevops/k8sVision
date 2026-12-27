@@ -1,0 +1,381 @@
+/**
+ * Modo Constelações da página Aplicações: cada namespace é um aglomerado e cada pod uma bolha cuja
+ * cor e tamanho mostram o consumo real (CPU ou memória) contra o limit do contêiner principal.
+ *
+ * Renderização em SVG: os aglomerados e bolhas são poucos elementos por pod (até algumas centenas
+ * cabem bem), o texto fica nítido em qualquer zoom e cada bolha recebe clique e hover do próprio
+ * navegador. O layout é calculado só quando muda o conjunto de pods (ou o modo); as atualizações
+ * de métricas apenas animam cor e tamanho, sem mexer nas posições.
+ */
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { COLORS, CRIT_AT, fmt, fmtMem, levelOf, usage, type Level, type Mode } from './colors'
+import { hash, layoutClusters, LABEL_H, type ClusterLayout } from './layout'
+import { NamespaceCluster } from './NamespaceCluster'
+import { PodBubble } from './PodBubble'
+import { PodDetailsPopover } from './PodDetailsPopover'
+import { DescribeModal } from './DescribeModal'
+import { usePodMetrics, type PodPoint } from './usePodMetrics'
+
+interface Props {
+  /** Namespaces marcados no topo; undefined = todos. */
+  namespaces?: string[]
+  hideSystem: boolean
+  isSystem(ns: string): boolean
+  search: string
+  refreshKey: number
+  onOpenPod?(ns: string, name: string): void
+}
+
+const MIN_R = 14
+const MAX_R = 80
+const REFRESH = [0, 10, 15, 30]
+const MODE_KEY = 'k8svision.constellation.mode'
+
+type Cam = { x: number; y: number; k: number }
+
+export function ConstellationView({ namespaces, hideSystem, isSystem, search, refreshKey, onOpenPod }: Props) {
+  const [mode, setModeState] = useState<Mode>(() => (localStorage.getItem(MODE_KEY) === 'cpu' ? 'cpu' : 'memory'))
+  const setMode = (m: Mode) => {
+    setModeState(m)
+    localStorage.setItem(MODE_KEY, m)
+  }
+  const [every, setEvery] = useState(15)
+  const { data, error, loading, reload } = usePodMetrics(namespaces, every, refreshKey)
+  const [selected, setSelected] = useState<string>()
+  const [describe, setDescribe] = useState<PodPoint>()
+  const [focusNs, setFocusNs] = useState<string>()
+  const [alertOpen, setAlertOpen] = useState(true)
+  const [alertDismissed, setAlertDismissed] = useState<string>()
+  const host = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState({ width: 1000, height: 600 })
+  const [cam, setCam] = useState<Cam>({ x: 20, y: 20, k: 1 })
+
+  useLayoutEffect(() => {
+    const el = host.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setSize({ width: el.clientWidth, height: el.clientHeight }))
+    ro.observe(el)
+    setSize({ width: el.clientWidth, height: el.clientHeight })
+    return () => ro.disconnect()
+  }, [])
+
+  // Filtros: namespaces do sistema, busca (pod, namespace ou imagem) e namespace em foco.
+  const q = search.trim().toLowerCase()
+  const pods = useMemo(
+    () =>
+      (data?.pods ?? []).filter(
+        (p) => (!hideSystem || namespaces?.length || !isSystem(p.ns)) && (!q || `${p.ns} ${p.name} ${p.image ?? ''}`.toLowerCase().includes(q))
+      ),
+    [data, hideSystem, q, namespaces?.join(',')]
+  )
+  const metricsError = data?.metricsError
+
+  const maxUsed = useMemo(() => Math.max(1e-9, ...pods.map((p) => usage(p, mode).used ?? 0)), [pods, mode])
+  const radiusOf = useCallback(
+    (p: PodPoint) => {
+      const u = usage(p, mode).used
+      if (u === undefined || metricsError) return 22
+      return MIN_R + (MAX_R - MIN_R) * Math.sqrt(Math.max(0, u) / maxUsed)
+    },
+    [mode, maxUsed, metricsError]
+  )
+
+  // Layout: só refeito quando muda o conjunto de pods, o modo ou a largura (em faixas).
+  const layoutCache = useRef<{ sig: string; clusters: ClusterLayout[] }>({ sig: '', clusters: [] })
+  const widthBucket = Math.max(900, Math.round(size.width / 200) * 200)
+  const sig = `${mode}|${widthBucket}|${metricsError ? 'nm' : 'm'}|${pods
+    .map((p) => p.key)
+    .sort()
+    .join(',')}`
+  if (layoutCache.current.sig !== sig) {
+    const groups = new Map<string, { key: string; r: number }[]>()
+    for (const p of pods) groups.set(p.ns, [...(groups.get(p.ns) ?? []), { key: p.key, r: radiusOf(p) }])
+    const ordered = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([ns, items]) => ({ ns, items }))
+    layoutCache.current = { sig, clusters: layoutClusters(ordered, widthBucket / 0.85) }
+  }
+  const clusters = layoutCache.current.clusters
+  const byKey = useMemo(() => new Map(pods.map((p) => [p.key, p])), [pods])
+
+  // Enquadra o desenho todo (ou um namespace).
+  const fit = useCallback(
+    (only?: string) => {
+      const list = only ? clusters.filter((c) => c.ns === only) : clusters
+      if (!list.length) return
+      const x1 = Math.min(...list.map((c) => c.cx - c.R))
+      const x2 = Math.max(...list.map((c) => c.cx + c.R))
+      const y1 = Math.min(...list.map((c) => c.cy - c.R - LABEL_H))
+      const y2 = Math.max(...list.map((c) => c.cy + c.R))
+      const pad = 30
+      const k = Math.max(0.15, Math.min(only ? 2.2 : 1.2, (size.width - pad * 2) / (x2 - x1), (size.height - pad * 2) / (y2 - y1)))
+      setCam({ k, x: (size.width - (x2 - x1) * k) / 2 - x1 * k, y: (size.height - (y2 - y1) * k) / 2 - y1 * k })
+    },
+    [clusters, size]
+  )
+  const fittedSig = useRef('')
+  useEffect(() => {
+    // Enquadra na primeira carga e quando muda o que está visível, não a cada atualização.
+    const s = `${clusters.map((c) => c.ns).join(',')}|${widthBucket}`
+    if (clusters.length && fittedSig.current !== s) {
+      fittedSig.current = s
+      fit(focusNs)
+    }
+  }, [clusters, widthBucket, fit, focusNs])
+
+  // Pan arrastando o fundo; zoom com a roda do mouse no ponto do cursor.
+  const drag = useRef<{ sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null)
+  const onDown = (e: React.PointerEvent) => {
+    if (e.button !== 0 || (e.target as Element).closest('.cs-bubble, .cs-label, .cs-ui')) return
+    drag.current = { sx: e.clientX, sy: e.clientY, ox: cam.x, oy: cam.y, moved: false }
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  }
+  const onMove = (e: React.PointerEvent) => {
+    const d = drag.current
+    if (!d) return
+    const dx = e.clientX - d.sx
+    const dy = e.clientY - d.sy
+    if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true
+    setCam((c) => ({ ...c, x: d.ox + dx, y: d.oy + dy }))
+  }
+  const onUp = () => {
+    drag.current = null
+  }
+  const zoomAt = (f: number, mx = size.width / 2, my = size.height / 2) =>
+    setCam((c) => {
+      const k = Math.max(0.15, Math.min(4, c.k * f))
+      return { k, x: mx - ((mx - c.x) * k) / c.k, y: my - ((my - c.y) * k) / c.k }
+    })
+  useEffect(() => {
+    const el = host.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      if ((e.target as Element).closest('.cs-ui')) return
+      e.preventDefault()
+      const r = el.getBoundingClientRect()
+      zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX - r.left, e.clientY - r.top)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [size])
+
+  // Contadores e risco de OOMKill.
+  const levels = useMemo(() => new Map(pods.map((p) => [p.key, metricsError && !levelOf(p, mode).startsWith('c') ? ('unknown' as Level) : levelOf(p, mode)])), [pods, mode, metricsError])
+  const count = (l: Level) => [...levels.values()].filter((x) => x === l).length
+  const oom = useMemo(() => {
+    const out: { p: PodPoint; pct: number; growth?: number }[] = []
+    for (const p of pods) {
+      if (p.mem === undefined || !p.memLim) continue
+      const pct = p.mem / p.memLim
+      const h = data?.memHistory.get(p.key) ?? []
+      const growth = h.length >= 3 && h[0] > 0 ? (h[h.length - 1] - h[0]) / h[0] : undefined
+      if (pct >= CRIT_AT || (growth !== undefined && growth >= 0.25 && pct >= 0.6)) out.push({ p, pct, growth })
+    }
+    return out.sort((a, b) => b.pct - a.pct)
+  }, [pods, data])
+  const oomSig = oom.map((o) => o.p.key).join(',')
+  const oomLevel = oom.some((o) => o.pct >= 0.95) ? 'alto' : oom.some((o) => o.pct >= CRIT_AT) ? 'médio' : 'baixo'
+  const oomKeys = useMemo(() => new Set(oom.map((o) => o.p.key)), [oomSig])
+
+  const selPod = selected ? byKey.get(selected) : undefined
+  const selPos = useMemo(() => {
+    if (!selPod) return undefined
+    const cl = clusters.find((c) => c.ns === selPod.ns)
+    const c = cl?.circles.get(selPod.key)
+    if (!cl || !c) return undefined
+    return { x: (cl.cx + c.x) * cam.k + cam.x, y: (cl.cy + c.y) * cam.k + cam.y, r: Math.min(radiusOf(selPod), c.r * 1.2) * cam.k }
+  }, [selPod, clusters, cam, radiusOf])
+  const closePop = useCallback(() => setSelected(undefined), [])
+
+  const focus = (ns: string) => {
+    setFocusNs(ns)
+    fit(ns)
+  }
+  const resetCam = () => {
+    setFocusNs(undefined)
+    fit()
+  }
+
+  return (
+    <div className="cs-root">
+      <div className="cs-top cs-ui">
+        <div className="cs-mode" role="group" aria-label="Medida">
+          <i className="cs-mode-dot" />
+          <button className={mode === 'cpu' ? 'on' : ''} onClick={() => setMode('cpu')}>
+            CPU
+          </button>
+          <button className={mode === 'memory' ? 'on' : ''} onClick={() => setMode('memory')}>
+            Memória
+          </button>
+          <span className="cs-sep" />
+          <b>Constelações</b>
+        </div>
+        <div className="cs-counters">
+          <span className="lv-t-ok">Saudáveis {count('ok')}</span>·<span className="lv-t-warn">Atenção {count('warn')}</span>·
+          <span className="lv-t-crit">Críticos {count('crit')}</span>
+          {count('unknown') > 0 && (
+            <>
+              ·<span className="muted">Sem métricas {count('unknown')}</span>
+            </>
+          )}
+        </div>
+        <label className="cs-refresh" title="Atualização automática das métricas">
+          ↻
+          <select value={every} onChange={(e) => setEvery(Number(e.target.value))}>
+            {REFRESH.map((s) => (
+              <option key={s} value={s}>
+                {s ? `${s}s` : 'manual'}
+              </option>
+            ))}
+          </select>
+          <button className="linkish small" onClick={() => void reload()} disabled={loading}>
+            {loading ? 'atualizando…' : 'atualizar'}
+          </button>
+        </label>
+      </div>
+
+      <div ref={host} className="cs-stage" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={resetCam}>
+        {error && <div className="cs-msg error-box">{error}</div>}
+        {metricsError && <div className="cs-msg cs-warn">metrics-server não disponível: as bolhas aparecem em cinza e sem tamanho proporcional. ({metricsError})</div>}
+        {!data && !error && (
+          <div className="cs-skeleton">
+            {Array.from({ length: 14 }, (_, i) => (
+              <i key={i} style={{ width: 30 + ((i * 37) % 70), height: 30 + ((i * 37) % 70) }} />
+            ))}
+          </div>
+        )}
+        {data && !pods.length && <div className="cs-msg muted">Nenhum pod encontrado{q ? ` para “${search}”` : ''}.</div>}
+        <svg className="cs-svg" width={size.width} height={size.height}>
+          <defs>
+            {(Object.keys(COLORS) as Level[]).map((l) => (
+              <g key={l}>
+                <radialGradient id={`cs-ball-${l}`} cx="38%" cy="32%" r="70%">
+                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.55" />
+                  <stop offset="18%" stopColor={COLORS[l].fill} stopOpacity="0.95" />
+                  <stop offset="75%" stopColor={COLORS[l].fill} stopOpacity="0.85" />
+                  <stop offset="100%" stopColor="#000000" stopOpacity="0.55" />
+                </radialGradient>
+                <radialGradient id={`cs-halo-${l}`}>
+                  <stop offset="62%" stopColor={COLORS[l].glow} />
+                  <stop offset="100%" stopColor={COLORS[l].glow} stopOpacity="0" />
+                </radialGradient>
+              </g>
+            ))}
+            <radialGradient id="cs-shine">
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.85" />
+              <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <g transform={`translate(${cam.x}, ${cam.y}) scale(${cam.k})`}>
+            {clusters.map((cl) => {
+              const members = [...cl.circles.keys()].map((k) => byKey.get(k)).filter(Boolean) as PodPoint[]
+              const lvls = members.map((p) => levels.get(p.key))
+              const tone = lvls.includes('crit') ? 'crit' : lvls.includes('warn') ? 'warn' : 'ok'
+              return (
+                <NamespaceCluster
+                  key={cl.ns}
+                  ns={cl.ns}
+                  cx={cl.cx}
+                  cy={cl.cy}
+                  R={cl.R}
+                  count={members.length}
+                  tone={tone}
+                  dim={!!focusNs && focusNs !== cl.ns}
+                  onLabel={() => (focusNs === cl.ns ? resetCam() : focus(cl.ns))}
+                >
+                  {members.map((p) => {
+                    const c = cl.circles.get(p.key)!
+                    const r = Math.min(radiusOf(p), c.r * 1.2)
+                    const u = usage(p, mode).used
+                    return (
+                      <PodBubble
+                        key={p.key}
+                        x={c.x}
+                        y={c.y}
+                        r={r}
+                        level={levels.get(p.key) ?? 'unknown'}
+                        name={p.name}
+                        value={metricsError || u === undefined ? 'n/d' : fmt(mode, u)}
+                        selected={selected === p.key}
+                        dim={false}
+                        oom={oomKeys.has(p.key)}
+                        onSelect={() => setSelected(selected === p.key ? undefined : p.key)}
+                      />
+                    )
+                  })}
+                </NamespaceCluster>
+              )
+            })}
+          </g>
+        </svg>
+
+        {selPod && selPos && (
+          <PodDetailsPopover
+            pod={selPod}
+            mode={mode}
+            anchor={selPos}
+            bounds={size}
+            metricsError={metricsError}
+            onClose={closePop}
+            onDescribe={() => setDescribe(selPod)}
+            onDetails={onOpenPod ? () => onOpenPod(selPod.ns, selPod.name) : undefined}
+          />
+        )}
+
+        <div className="cs-zoom cs-ui">
+          <button title="Aproximar" onClick={() => zoomAt(1.2)}>
+            +
+          </button>
+          <button title="Afastar" onClick={() => zoomAt(1 / 1.2)}>
+            −
+          </button>
+          <button title="Enquadrar tudo (ou duplo clique no fundo)" onClick={resetCam}>
+            ⤢
+          </button>
+          <span>{Math.round(cam.k * 100)}%</span>
+        </div>
+
+        {oom.length > 0 && alertDismissed !== oomSig && (
+          <div className={`cs-oom-alert cs-ui lvl-${oomLevel}`}>
+            <div className="cs-oom-head">
+              <span className="cs-oom-icon">!</span>
+              <b>Risco de OOMKill</b>
+              <span className="cs-oom-chip">
+                {oom.length} · nível {oomLevel}
+              </span>
+              <span className="push" />
+              <button className="icon-btn" title={alertOpen ? 'Recolher' : 'Expandir'} onClick={() => setAlertOpen(!alertOpen)}>
+                {alertOpen ? '︿' : '﹀'}
+              </button>
+              <button className="icon-btn" title="Dispensar" onClick={() => setAlertDismissed(oomSig)}>
+                ✕
+              </button>
+            </div>
+            {alertOpen && (
+              <>
+                <div className="muted small">Pods com memória acima de {Math.round(CRIT_AT * 100)}% do limit ou com crescimento acelerado.</div>
+                <ul>
+                  {oom.slice(0, 8).map(({ p, pct, growth }) => (
+                    <li key={p.key}>
+                      <button className="linkish" onClick={() => setSelected(p.key)} title={`${p.ns}/${p.name}`}>
+                        {p.name}
+                      </button>
+                      <span className={pct >= CRIT_AT ? 'lv-t-crit' : 'lv-t-warn'}>
+                        {fmtMem(p.mem)} / {fmtMem(p.memLim)} ({Math.round(pct * 100)}%)
+                      </span>
+                      {growth !== undefined && growth >= 0.25 && <span className="lv-t-warn">↑ {Math.round(growth * 100)}%</span>}
+                    </li>
+                  ))}
+                  {oom.length > 8 && <li className="muted">+{oom.length - 8} pods</li>}
+                </ul>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {describe && <DescribeModal ns={describe.ns} name={describe.name} onClose={() => setDescribe(undefined)} />}
+    </div>
+  )
+}
+
+/** Usado só para estabilizar a ordem quando dois pods têm o mesmo tamanho. */
+export const stableKey = (s: string) => hash(s)
