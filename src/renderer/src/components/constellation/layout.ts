@@ -1,6 +1,6 @@
 /**
  * Layout determinístico das constelações: as bolhas de cada namespace são empacotadas em volta
- * do centro (sem sobreposição) e os namespaces são dispostos em linhas. A mesma lista de pods
+ * do centro (levemente sobrepostas) e os namespaces são dispostos em linhas. A mesma lista de pods
  * gera sempre o mesmo desenho: a ordem vem do tamanho e de um hash do nome.
  */
 import { packEnclose, packSiblings } from 'd3-hierarchy'
@@ -31,17 +31,18 @@ export function hash(s: string): number {
   return h >>> 0
 }
 
-const GAP = 3
+/** Raio usado no empacotamento, em fração do raio real: as bolhas se sobrepõem um pouco, como um cacho. */
+const TIGHT = 0.86
 
 /**
  * Empacota os círculos em volta da origem sem sobreposição (packSiblings do d3-hierarchy, que
  * encosta cada círculo nos vizinhos da borda). A entrada é ordenada por tamanho e pelo hash do
- * nome, então a mesma lista de pods gera sempre o mesmo desenho. Um respiro de GAP fica entre
- * as bolhas.
+ * nome, então a mesma lista de pods gera sempre o mesmo desenho. Os raios entram reduzidos
+ * (TIGHT), para que as bolhas vizinhas se sobreponham de leve e o namespace pareça um cacho.
  */
 export function pack(items: { key: string; r: number }[]): Circle[] {
   const order = [...items].sort((a, b) => b.r - a.r || hash(a.key) - hash(b.key) || (a.key < b.key ? -1 : 1))
-  const nodes = order.map((it) => ({ key: it.key, rr: it.r, r: it.r + GAP / 2, x: 0, y: 0 }))
+  const nodes = order.map((it) => ({ key: it.key, rr: it.r, r: it.r * TIGHT, x: 0, y: 0 }))
   packSiblings(nodes)
   // Recentra pelo menor círculo que envolve todos.
   const e = nodes.length ? packEnclose(nodes) : { x: 0, y: 0 }
@@ -58,7 +59,7 @@ export function layoutClusters(groups: { ns: string; items: { key: string; r: nu
     return { ns: g.ns, circles, R }
   })
   const out: ClusterLayout[] = []
-  const PAD = 34
+  const PAD = 64
   let x = 0
   let y = 0
   let rowH = 0

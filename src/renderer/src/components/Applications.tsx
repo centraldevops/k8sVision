@@ -507,7 +507,7 @@ export function Chart({
 const dur = (s: number) => (s >= 86400 ? `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h` : s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}min` : `${Math.floor(s / 60)}min`)
 
 /** Painel da JVM a partir das amostras lidas no pod (os contadores do jstat). */
-function JvmView({ samples, limit }: { samples: JvmSample[]; limit: number }) {
+export function JvmView({ samples, limit }: { samples: JvmSample[]; limit: number }) {
   const last = samples.at(-1)!
   const ser = (f: (s: JvmSample) => number | undefined): Series =>
     samples.filter((s) => f(s) != null).map((s) => [s.t, f(s)!] as [number, number])

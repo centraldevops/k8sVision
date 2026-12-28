@@ -4,17 +4,19 @@
  *
  * Renderização em SVG: os aglomerados e bolhas são poucos elementos por pod (até algumas centenas
  * cabem bem), o texto fica nítido em qualquer zoom e cada bolha recebe clique e hover do próprio
- * navegador. O layout é calculado só quando muda o conjunto de pods (ou o modo); as atualizações
- * de métricas apenas animam cor e tamanho, sem mexer nas posições.
+ * navegador. O layout (o lugar de cada bolha) é calculado só quando muda o conjunto de pods ou o
+ * modo; o movimento (useBubbleMotion) leva cada bolha até esse lugar e a deixa flutuar em volta.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { COLORS, CRIT_AT, fmt, fmtMem, levelOf, usage, type Level, type Mode } from './colors'
 import { hash, layoutClusters, LABEL_H, type ClusterLayout } from './layout'
-import { NamespaceCluster } from './NamespaceCluster'
+import { NamespaceCluster, NS_HUES } from './NamespaceCluster'
 import { PodBubble } from './PodBubble'
 import { PodDetailsPopover } from './PodDetailsPopover'
 import { DescribeModal } from './DescribeModal'
+import { PodSidePanel } from './PodSidePanel'
 import { usePodMetrics, type PodPoint } from './usePodMetrics'
+import { useBubbleMotion, type Target } from './useBubbleMotion'
 
 interface Props {
   /** Namespaces marcados no topo; undefined = todos. */
@@ -33,6 +35,14 @@ const MODE_KEY = 'k8svision.constellation.mode'
 
 type Cam = { x: number; y: number; k: number }
 
+/** Tons de cada status para a esfera: luz (reflexo), corpo e sombra da borda. */
+const SPHERE: Record<Level, [string, string, string]> = {
+  ok: ['#bbf7d0', '#22c55e', '#14532d'],
+  warn: ['#fed7aa', '#f97316', '#7c2d12'],
+  crit: ['#fecaca', '#ef4444', '#7f1d1d'],
+  unknown: ['#cbd5e1', '#64748b', '#1e293b']
+}
+
 export function ConstellationView({ namespaces, hideSystem, isSystem, search, refreshKey, onOpenPod }: Props) {
   const [mode, setModeState] = useState<Mode>(() => (localStorage.getItem(MODE_KEY) === 'cpu' ? 'cpu' : 'memory'))
   const setMode = (m: Mode) => {
@@ -42,7 +52,11 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
   const [every, setEvery] = useState(15)
   const { data, error, loading, reload } = usePodMetrics(namespaces, every, refreshKey)
   const [selected, setSelected] = useState<string>()
+  const [hovered, setHovered] = useState<string>()
+  const hoverTimer = useRef<number | undefined>(undefined)
   const [describe, setDescribe] = useState<PodPoint>()
+  /** Pod aberto na barra lateral de detalhes. */
+  const [side, setSide] = useState<string>()
   const [focusNs, setFocusNs] = useState<string>()
   const [alertOpen, setAlertOpen] = useState(true)
   const [alertDismissed, setAlertDismissed] = useState<string>()
@@ -96,6 +110,26 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
   const clusters = layoutCache.current.clusters
   const byKey = useMemo(() => new Map(pods.map((p) => [p.key, p])), [pods])
 
+  // Lugar de cada bolha no mundo; o movimento puxa a bolha até lá.
+  const targets = useMemo(() => {
+    const m = new Map<string, Target>()
+    for (const cl of clusters)
+      for (const c of cl.circles.values()) {
+        const p = byKey.get(c.key)
+        if (p) m.set(c.key, { x: cl.cx + c.x, y: cl.cy + c.y, r: Math.min(radiusOf(p), c.r * 1.2) })
+      }
+    return m
+  }, [clusters, byKey, radiusOf])
+  const origin = useMemo(() => {
+    if (!clusters.length) return undefined
+    const x1 = Math.min(...clusters.map((c) => c.cx - c.R))
+    const x2 = Math.max(...clusters.map((c) => c.cx + c.R))
+    const y1 = Math.min(...clusters.map((c) => c.cy - c.R))
+    const y2 = Math.max(...clusters.map((c) => c.cy + c.R))
+    return { x: (x1 + x2) / 2, y: (y1 + y2) / 2 }
+  }, [clusters])
+  const motion = useBubbleMotion(targets, origin)
+
   // Enquadra o desenho todo (ou um namespace).
   const fit = useCallback(
     (only?: string) => {
@@ -124,7 +158,7 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
   // Pan arrastando o fundo; zoom com a roda do mouse no ponto do cursor.
   const drag = useRef<{ sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null)
   const onDown = (e: React.PointerEvent) => {
-    if (e.button !== 0 || (e.target as Element).closest('.cs-bubble, .cs-label, .cs-ui')) return
+    if (e.button !== 0 || (e.target as Element).closest('.cs-bubble, .cs-label, .cs-ui, .cs-pop')) return
     drag.current = { sx: e.clientX, sy: e.clientY, ox: cam.x, oy: cam.y, moved: false }
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   }
@@ -175,15 +209,49 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
   const oomLevel = oom.some((o) => o.pct >= 0.95) ? 'alto' : oom.some((o) => o.pct >= CRIT_AT) ? 'médio' : 'baixo'
   const oomKeys = useMemo(() => new Set(oom.map((o) => o.p.key)), [oomSig])
 
-  const selPod = selected ? byKey.get(selected) : undefined
+  // O card abre ao passar o cursor numa bolha e fica preso com um clique.
+  const shown = selected ?? hovered
+  const selPod = shown ? byKey.get(shown) : undefined
   const selPos = useMemo(() => {
     if (!selPod) return undefined
-    const cl = clusters.find((c) => c.ns === selPod.ns)
-    const c = cl?.circles.get(selPod.key)
-    if (!cl || !c) return undefined
-    return { x: (cl.cx + c.x) * cam.k + cam.x, y: (cl.cy + c.y) * cam.k + cam.y, r: Math.min(radiusOf(selPod), c.r * 1.2) * cam.k }
-  }, [selPod, clusters, cam, radiusOf])
-  const closePop = useCallback(() => setSelected(undefined), [])
+    const t = targets.get(selPod.key)
+    const p = motion.pos(selPod.key)
+    if (!t || !p) return undefined
+    return { x: p.x * cam.k + cam.x, y: p.y * cam.k + cam.y, r: t.r * cam.k }
+  }, [selPod, targets, cam, motion])
+  const closePop = useCallback(() => {
+    setSelected(undefined)
+    setHovered(undefined)
+  }, [])
+  const onHover = useCallback((key: string | undefined) => {
+    window.clearTimeout(hoverTimer.current)
+    // Um pequeno atraso: entrar evita piscar ao cruzar bolhas; sair dá tempo de chegar ao card.
+    hoverTimer.current = window.setTimeout(() => setHovered(key), key ? 140 : 260)
+  }, [])
+  const keepHover = useCallback(() => window.clearTimeout(hoverTimer.current), [])
+  // Ao abrir a barra lateral, desloca a câmera se a bolha do pod ficaria escondida atrás dela.
+  useEffect(() => {
+    if (!side) return
+    const p = motion.pos(side)
+    if (!p) return
+    const panel = Math.min(510, size.width * 0.92)
+    const sx = p.x * cam.k + cam.x
+    const free = size.width - panel - 60
+    if (sx > free) setCam((c) => ({ ...c, x: c.x - (sx - free) - Math.min(120, free / 3) }))
+  }, [side])
+  const sideRef = useRef(side)
+  sideRef.current = side
+  // Com a barra lateral aberta, clicar numa bolha troca o pod mostrado nela.
+  const onSelect = useCallback((key: string) => {
+    if (sideRef.current) {
+      setSide(key)
+      setSelected(undefined)
+      setHovered(undefined)
+      return
+    }
+    setSelected((s) => (s === key ? undefined : key))
+  }, [])
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), [])
 
   const focus = (ns: string) => {
     setFocusNs(ns)
@@ -195,7 +263,7 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
   }
 
   return (
-    <div className="cs-root">
+    <div className={`cs-root ${side ? 'has-side' : ''}`}>
       <div className="cs-top cs-ui">
         <div className="cs-mode" role="group" aria-label="Medida">
           <i className="cs-mode-dot" />
@@ -245,24 +313,41 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
         {data && !pods.length && <div className="cs-msg muted">Nenhum pod encontrado{q ? ` para “${search}”` : ''}.</div>}
         <svg className="cs-svg" width={size.width} height={size.height}>
           <defs>
-            {(Object.keys(COLORS) as Level[]).map((l) => (
-              <g key={l}>
-                <radialGradient id={`cs-ball-${l}`} cx="38%" cy="32%" r="70%">
-                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.55" />
-                  <stop offset="18%" stopColor={COLORS[l].fill} stopOpacity="0.95" />
-                  <stop offset="75%" stopColor={COLORS[l].fill} stopOpacity="0.85" />
-                  <stop offset="100%" stopColor="#000000" stopOpacity="0.55" />
-                </radialGradient>
-                <radialGradient id={`cs-halo-${l}`}>
-                  <stop offset="62%" stopColor={COLORS[l].glow} />
-                  <stop offset="100%" stopColor={COLORS[l].glow} stopOpacity="0" />
-                </radialGradient>
-              </g>
-            ))}
+            {(Object.keys(SPHERE) as Level[]).map((l) => {
+              const [light, body, shade] = SPHERE[l]
+              return (
+                <g key={l}>
+                  <radialGradient id={`cs-ball-${l}`} cx="36%" cy="30%" r="75%">
+                    <stop offset="0%" stopColor={light} />
+                    <stop offset="32%" stopColor={body} />
+                    <stop offset="72%" stopColor={body} />
+                    <stop offset="100%" stopColor={shade} />
+                  </radialGradient>
+                  {/* Luz interna vinda de baixo, que dá a sensação de esfera translúcida. */}
+                  <radialGradient id={`cs-core-${l}`} cx="55%" cy="78%" r="55%">
+                    <stop offset="0%" stopColor={light} stopOpacity="0.35" />
+                    <stop offset="100%" stopColor={light} stopOpacity="0" />
+                  </radialGradient>
+                  <radialGradient id={`cs-halo-${l}`}>
+                    <stop offset="55%" stopColor={COLORS[l].glow} />
+                    <stop offset="72%" stopColor={COLORS[l].glow} stopOpacity="0.35" />
+                    <stop offset="100%" stopColor={COLORS[l].glow} stopOpacity="0" />
+                  </radialGradient>
+                </g>
+              )
+            })}
             <radialGradient id="cs-shine">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.85" />
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.9" />
+              <stop offset="55%" stopColor="#ffffff" stopOpacity="0.25" />
               <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
             </radialGradient>
+            {[...NS_HUES.map((c, i) => [String(i), c]), ['warn', '#f97316'], ['crit', '#ef4444']].map(([id, c]) => (
+              <radialGradient key={id} id={`cs-neb-${id}`}>
+                <stop offset="0%" stopColor={c} stopOpacity={id === 'warn' || id === 'crit' ? 0.2 : 0.09} />
+                <stop offset="60%" stopColor={c} stopOpacity={id === 'warn' || id === 'crit' ? 0.07 : 0.03} />
+                <stop offset="100%" stopColor={c} stopOpacity="0" />
+              </radialGradient>
+            ))}
           </defs>
           <g transform={`translate(${cam.x}, ${cam.y}) scale(${cam.k})`}>
             {clusters.map((cl) => {
@@ -280,30 +365,33 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
                   tone={tone}
                   dim={!!focusNs && focusNs !== cl.ns}
                   onLabel={() => (focusNs === cl.ns ? resetCam() : focus(cl.ns))}
-                >
-                  {members.map((p) => {
-                    const c = cl.circles.get(p.key)!
-                    const r = Math.min(radiusOf(p), c.r * 1.2)
-                    const u = usage(p, mode).used
-                    return (
-                      <PodBubble
-                        key={p.key}
-                        x={c.x}
-                        y={c.y}
-                        r={r}
-                        level={levels.get(p.key) ?? 'unknown'}
-                        name={p.name}
-                        value={metricsError || u === undefined ? 'n/d' : fmt(mode, u)}
-                        selected={selected === p.key}
-                        dim={false}
-                        oom={oomKeys.has(p.key)}
-                        onSelect={() => setSelected(selected === p.key ? undefined : p.key)}
-                      />
-                    )
-                  })}
-                </NamespaceCluster>
+                />
               )
             })}
+            <g className="cs-bubbles">
+              {pods.map((p) => {
+                const t = targets.get(p.key)
+                if (!t) return null
+                const u = usage(p, mode).used
+                return (
+                  <PodBubble
+                    key={p.key}
+                    id={p.key}
+                    r={t.r}
+                    level={levels.get(p.key) ?? 'unknown'}
+                    name={p.name}
+                    value={metricsError || u === undefined ? 'n/d' : fmt(mode, u)}
+                    restarts={p.restarts}
+                    selected={selected === p.key || side === p.key}
+                    dim={!!focusNs && focusNs !== p.ns}
+                    oom={oomKeys.has(p.key)}
+                    bind={motion.bind}
+                    onSelect={onSelect}
+                    onHover={onHover}
+                  />
+                )
+              })}
+            </g>
           </g>
         </svg>
 
@@ -314,9 +402,15 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
             anchor={selPos}
             bounds={size}
             metricsError={metricsError}
+            pinned={!!selected}
             onClose={closePop}
+            onPointerEnter={keepHover}
+            onPointerLeave={() => onHover(undefined)}
             onDescribe={() => setDescribe(selPod)}
-            onDetails={onOpenPod ? () => onOpenPod(selPod.ns, selPod.name) : undefined}
+            onDetails={() => {
+              setSide(selPod.key)
+              closePop()
+            }}
           />
         )}
 
@@ -372,6 +466,18 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
         )}
       </div>
 
+      {side && (
+        <PodSidePanel
+          key={side}
+          podKey={side}
+          pod={byKey.get(side)}
+          mode={mode}
+          oom={oom.find((o) => o.p.key === side)}
+          metricsError={metricsError}
+          onClose={() => setSide(undefined)}
+          onOpenFull={onOpenPod ? () => onOpenPod(...(side.split('/') as [string, string])) : undefined}
+        />
+      )}
       {describe && <DescribeModal ns={describe.ns} name={describe.name} onClose={() => setDescribe(undefined)} />}
     </div>
   )

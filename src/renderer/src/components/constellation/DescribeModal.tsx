@@ -141,6 +141,22 @@ export function describePod(p: KubeObject, events: KubeObject[]): string {
 }
 
 export function DescribeModal({ ns, name, onClose }: { ns: string; name: string; onClose(): void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div className="modal cs-describe-modal" role="dialog" aria-label={`Describe ${name}`} onMouseDown={(e) => e.stopPropagation()}>
+        <DescribeBody ns={ns} name={name} title={`Describe · ${ns}/${name}`} onClose={onClose} />
+      </div>
+    </div>
+  )
+}
+
+/** Conteúdo do describe (busca, copiar e texto), usado no modal e na barra lateral do pod. */
+export function DescribeBody({ ns, name, title, onClose }: { ns: string; name: string; title?: string; onClose?(): void }) {
   const [text, setText] = useState<string>()
   const [error, setError] = useState<string>()
   const [q, setQ] = useState('')
@@ -158,12 +174,6 @@ export function DescribeModal({ ns, name, onClose }: { ns: string; name: string;
       alive = false
     }
   }, [ns, name])
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
   const parts = useMemo(() => {
     if (!text) return []
     if (!q) return [{ t: text, hit: false }]
@@ -189,12 +199,9 @@ export function DescribeModal({ ns, name, onClose }: { ns: string; name: string;
 
   let n = -1
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
-      <div className="modal cs-describe-modal" role="dialog" aria-label={`Describe ${name}`} onMouseDown={(e) => e.stopPropagation()}>
+    <>
         <div className="cs-describe-head">
-          <h3 className="ellipsis">
-            Describe · {ns}/{name}
-          </h3>
+          {title ? <h3 className="ellipsis">{title}</h3> : <span className="push" />}
           <input
             className="search"
             placeholder="Buscar no describe…"
@@ -216,7 +223,7 @@ export function DescribeModal({ ns, name, onClose }: { ns: string; name: string;
           >
             Copiar
           </button>
-          <button onClick={onClose}>Fechar</button>
+          {onClose && <button onClick={onClose}>Fechar</button>}
         </div>
         {error && <div className="error-box flush">{error}</div>}
         {!text && !error && <div className="muted">Carregando…</div>}
@@ -233,7 +240,6 @@ export function DescribeModal({ ns, name, onClose }: { ns: string; name: string;
             })}
           </pre>
         )}
-      </div>
-    </div>
+    </>
   )
 }

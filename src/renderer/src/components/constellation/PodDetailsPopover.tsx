@@ -1,6 +1,6 @@
 /**
- * Card do pod aberto ao clicar numa bolha: fica perto da bolha sem sair da área visível.
- * Clicar fora ou Esc fecha.
+ * Card do pod: abre ao passar o cursor numa bolha e fica preso com um clique. Fica perto da
+ * bolha sem sair da área visível. Clicar fora ou Esc fecha.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { age } from '@shared/resources'
@@ -14,7 +14,11 @@ interface Props {
   anchor: { x: number; y: number; r: number }
   bounds: { width: number; height: number }
   metricsError?: string
+  /** Preso por clique (borda mais forte); senão é só a prévia do hover. */
+  pinned?: boolean
   onClose(): void
+  onPointerEnter?(): void
+  onPointerLeave?(): void
   onDescribe(): void
   onDetails?(): void
 }
@@ -26,7 +30,7 @@ function line(used: number | undefined, lim: number | undefined, req: number | u
   return `${f(used)} / ${f(ref)}${lim ? '' : ' req'} (${Math.round((used / ref) * 100)}%)`
 }
 
-export function PodDetailsPopover({ pod, mode, anchor, bounds, metricsError, onClose, onDescribe, onDetails }: Props) {
+export function PodDetailsPopover({ pod, mode, anchor, bounds, metricsError, pinned, onClose, onPointerEnter, onPointerLeave, onDescribe, onDetails }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: anchor.x + anchor.r + 12, top: anchor.y - 40 })
 
@@ -60,7 +64,16 @@ export function PodDetailsPopover({ pod, mode, anchor, bounds, metricsError, onC
   const cpuU = usage(pod, 'cpu')
   const memU = usage(pod, 'memory')
   return (
-    <div ref={box} className="cs-pop" style={{ left: pos.left, top: pos.top, borderColor: `${color}88` }} role="dialog" aria-label={`Pod ${pod.name}`}>
+    <div
+      ref={box}
+      key={pod.key}
+      className={`cs-pop cs-ui ${pinned ? 'pinned' : ''}`}
+      style={{ left: pos.left, top: pos.top, borderColor: pinned ? color : `${color}99`, boxShadow: `0 12px 32px #000a, 0 0 ${pinned ? 22 : 14}px ${color}33` }}
+      role="dialog"
+      aria-label={`Pod ${pod.name}`}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+    >
       <span className="cs-pop-ns">● {pod.ns}</span>
       <div className="cs-pop-title" style={{ color }} title={pod.name}>
         {pod.name}

@@ -2,6 +2,13 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.4.9 — 28/12/2026
+
+- Constelações mais vivas: bolhas com brilho, halo e respiração, que surgem agrupadas e se acomodam com movimento suave; cada namespace ganha uma nebulosa de cor própria (laranja ou vermelha quando há pods em alerta). Bolhas mais juntas, em cacho, e selo vermelho com o número de reinícios. Quem usa "reduzir movimento" no sistema vê tudo parado.
+- O card do pod abre ao passar o mouse e fixa ao clicar.
+- Nova barra lateral do pod, aberta em "Clique para detalhes": abas Detalhes (CPU e memória com histórico, recursos, nó, IP, imagem), Describe, Logs, Eventos, Segurança, JVM (heap, GC e threads para pods Java) e DB (bancos que o pod usa, lidos das variáveis e ConfigMaps, sem usuários nem senhas). No topo, copiar nome, terminal, editar, reiniciar e remover.
+- Correção: os botões do card ("Clique para detalhes" e Describe) não respondiam ao clique.
+
 ## 0.4.8 — 27/12/2026
 
 - Aplicações: novo modo Constelações, padrão da página. Cada namespace é um aglomerado e cada pod uma bolha cuja cor e tamanho mostram o consumo real de CPU ou memória contra o limit do contêiner principal (request na falta dele): verde abaixo de 60%, laranja de 60% a 85%, vermelho acima de 85%, fora de Running ou com mais de 5 reinícios em 24 h. Sem metrics-server, as bolhas ficam cinza com aviso.
