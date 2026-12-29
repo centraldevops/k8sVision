@@ -126,7 +126,7 @@ export function describePod(p: KubeObject, events: KubeObject[]): string {
   L.push(`${pad('Node-Selectors')}${kv(sp.nodeSelector)}`)
   L.push(`${pad('Tolerations')}${(sp.tolerations ?? []).map((t: any, i: number) => (i ? ' '.repeat(16) : '') + `${t.key ?? ''}${t.operator === 'Exists' ? '' : `=${t.value ?? ''}`}:${t.effect ?? ''}${t.tolerationSeconds !== undefined ? ` for ${t.tolerationSeconds}s` : ''}`).join('\n') || '<none>'}`)
   L.push('Events:')
-  if (!events.length) L.push('  <none>')
+  if (!events.length) L.push('  <none>', '  (nenhum evento deste pod; o Kubernetes guarda eventos por cerca de 1 hora; o histórico do K8sVision se liga em Preferências)')
   else {
     L.push('  Type     Reason            Age     From                 Message')
     L.push('  ----     ------            ----    ----                 -------')
@@ -134,7 +134,7 @@ export function describePod(p: KubeObject, events: KubeObject[]): string {
     for (const e of sorted) {
       const when = e.lastTimestamp ?? e.eventTime ?? e.metadata.creationTimestamp
       const from = e.source?.component ?? e.reportingComponent ?? ''
-      L.push(`  ${String(e.type ?? '').padEnd(9)}${String(e.reason ?? '').padEnd(18)}${age(when).padEnd(8)}${String(from).padEnd(21)}${(e.message ?? '').replace(/\s+/g, ' ')}${e.count > 1 ? ` (x${e.count})` : ''}`)
+      L.push(`  ${String(e.type ?? '').padEnd(9)}${String(e.reason ?? '').padEnd(18)}${age(when).padEnd(8)}${String(from).padEnd(21)}${(e.message ?? '').replace(/\s+/g, ' ')}${e.count > 1 ? ` (x${e.count})` : ''}${e.k8svisionSaved ? '  [guardado pelo K8sVision]' : ''}`)
     }
   }
   return L.join('\n')

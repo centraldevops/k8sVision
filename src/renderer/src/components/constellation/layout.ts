@@ -31,18 +31,18 @@ export function hash(s: string): number {
   return h >>> 0
 }
 
-/** Raio usado no empacotamento, em fração do raio real: as bolhas se sobrepõem um pouco, como um cacho. */
-const TIGHT = 0.86
+/** Folga entre bolhas vizinhas, em pixels do mundo: ficam juntas como um cacho, sem se sobrepor. */
+const GAP = 3
 
 /**
  * Empacota os círculos em volta da origem sem sobreposição (packSiblings do d3-hierarchy, que
  * encosta cada círculo nos vizinhos da borda). A entrada é ordenada por tamanho e pelo hash do
- * nome, então a mesma lista de pods gera sempre o mesmo desenho. Os raios entram reduzidos
- * (TIGHT), para que as bolhas vizinhas se sobreponham de leve e o namespace pareça um cacho.
+ * nome, então a mesma lista de pods gera sempre o mesmo desenho. Cada raio ganha uma folga
+ * (GAP), para que as bolhas fiquem próximas sem encostar umas nas outras.
  */
 export function pack(items: { key: string; r: number }[]): Circle[] {
   const order = [...items].sort((a, b) => b.r - a.r || hash(a.key) - hash(b.key) || (a.key < b.key ? -1 : 1))
-  const nodes = order.map((it) => ({ key: it.key, rr: it.r, r: it.r * TIGHT, x: 0, y: 0 }))
+  const nodes = order.map((it) => ({ key: it.key, rr: it.r, r: it.r + GAP, x: 0, y: 0 }))
   packSiblings(nodes)
   // Recentra pelo menor círculo que envolve todos.
   const e = nodes.length ? packEnclose(nodes) : { x: 0, y: 0 }
@@ -51,29 +51,48 @@ export function pack(items: { key: string; r: number }[]): Circle[] {
 
 export const LABEL_H = 34
 
-/** Dispõe os namespaces em linhas, cada um com o seu empacotamento e espaço para o rótulo. */
-export function layoutClusters(groups: { ns: string; items: { key: string; r: number }[] }[], width: number): ClusterLayout[] {
+/**
+ * Dispõe os namespaces em linhas centralizadas, na ordem recebida (os críticos e maiores primeiro).
+ * A largura das linhas sai da proporção da tela, para o desenho ocupar a altura e a largura e não
+ * virar uma faixa única com um namespace sobrando embaixo.
+ */
+export function layoutClusters(groups: { ns: string; items: { key: string; r: number }[] }[], aspect: number): ClusterLayout[] {
+  const PAD = 64
   const packed = groups.map((g) => {
     const circles = pack(g.items)
     const R = Math.max(40, ...circles.map((c) => Math.hypot(c.x, c.y) + c.r)) + 16
-    return { ns: g.ns, circles, R }
+    return { ns: g.ns, circles, R, w: R * 2 + PAD, h: R * 2 + LABEL_H + PAD }
   })
-  const out: ClusterLayout[] = []
-  const PAD = 64
-  let x = 0
-  let y = 0
-  let rowH = 0
+  if (!packed.length) return []
+  const area = packed.reduce((n, p) => n + p.w * p.h, 0)
+  const widest = Math.max(...packed.map((p) => p.w))
+  // Largura alvo: a de um retângulo com a área do desenho e a proporção da tela.
+  const target = Math.max(widest, Math.sqrt(area * Math.max(0.6, Math.min(4, aspect))) * 1.08)
+  const rows: (typeof packed)[] = [[]]
+  let used = 0
   for (const p of packed) {
-    const w = p.R * 2
-    const h = p.R * 2 + LABEL_H
-    if (x > 0 && x + w > width) {
-      x = 0
-      y += rowH + PAD
-      rowH = 0
+    if (used > 0 && used + p.w > target) {
+      rows.push([])
+      used = 0
     }
-    out.push({ ns: p.ns, cx: x + p.R, cy: y + LABEL_H + p.R, R: p.R, circles: new Map(p.circles.map((c) => [c.key, c])) })
-    x += w + PAD
-    rowH = Math.max(rowH, h)
+    rows[rows.length - 1].push(p)
+    used += p.w
   }
+  // Linhas mais curtas que as outras ficam centralizadas.
+  const rowW = rows.map((r) => r.reduce((n, p) => n + p.w, 0))
+  const maxW = Math.max(...rowW)
+  const out: ClusterLayout[] = []
+  let y = 0
+  rows.forEach((row, i) => {
+    let x = (maxW - rowW[i]) / 2
+    const rowH = Math.max(...row.map((p) => p.h))
+    for (const p of row) {
+      // Dentro da linha, cada namespace fica centralizado na vertical.
+      const top = y + (rowH - p.h) / 2
+      out.push({ ns: p.ns, cx: x + p.w / 2, cy: top + LABEL_H + p.R, R: p.R, circles: new Map(p.circles.map((c) => [c.key, c])) })
+      x += p.w
+    }
+    y += rowH
+  })
   return out
 }

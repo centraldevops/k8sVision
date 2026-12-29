@@ -58,7 +58,6 @@ interface Props {
   onContext(id: string): void
   onAddPaste(): void
   onAddFile(): void
-  onImportLens(): void
   onRemoveSource(source: KubeconfigSourceInfo): void
   onRenameSource(source: KubeconfigSourceInfo): void
   kinds: ResourceKind[]
@@ -119,7 +118,6 @@ export function Sidebar(props: Props) {
     onContext,
     onAddPaste,
     onAddFile,
-    onImportLens,
     onRemoveSource,
     onRenameSource,
     kinds,
@@ -332,9 +330,6 @@ export function Sidebar(props: Props) {
                 </button>
                 <button role="menuitem" onClick={() => (close(), onAddFile())}>
                   <span className="menu-ico">📄</span> Adicionar kubeconfig de um arquivo
-                </button>
-                <button role="menuitem" onClick={() => (close(), onImportLens())}>
-                  <span className="menu-ico">⇪</span> Importar clusters do Lens
                 </button>
               </>
             )}

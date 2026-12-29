@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { KubeObject } from '@shared/resources'
 import { errorText, kube } from '../util'
 
@@ -58,7 +58,7 @@ export function LogsView({ pod, container: chosen, onContainer }: { pod: KubeObj
 
   const visible = useMemo(() => {
     const q = filter.trim().toLowerCase()
-    return q ? lines.filter((l) => l.toLowerCase().includes(q)) : lines
+    return q ? lines.filter((l) => stripAnsi(l).toLowerCase().includes(q)) : lines
   }, [lines, filter])
 
   useEffect(() => {
@@ -66,7 +66,7 @@ export function LogsView({ pod, container: chosen, onContainer }: { pod: KubeObj
   }, [visible, follow])
 
   const download = () => {
-    const blob = new Blob([lines.join('\n')], { type: 'text/plain' })
+    const blob = new Blob([lines.map(stripAnsi).join('\n')], { type: 'text/plain' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
     a.download = `${pod.metadata.name}-${container}.log`
@@ -97,8 +97,49 @@ export function LogsView({ pod, container: chosen, onContainer }: { pod: KubeObj
         <span className="muted">{status}</span>
       </div>
       <pre ref={boxRef} className="log-box">
-        {visible.join('\n')}
+        {visible.map((l, i) => (
+          <AnsiLine key={i} text={l} />
+        ))}
       </pre>
     </div>
   )
+}
+
+/** Códigos de cor e estilo do terminal (ANSI/SGR) e outras sequências de escape. */
+const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g
+export const stripAnsi = (s: string) => s.replace(ANSI_RE, '')
+
+const ANSI_COLORS = ['#6b7280', '#f87171', '#4ade80', '#facc15', '#60a5fa', '#c084fc', '#22d3ee', '#e5e7eb']
+const ANSI_BRIGHT = ['#9ca3af', '#fca5a5', '#86efac', '#fde047', '#93c5fd', '#d8b4fe', '#67e8f9', '#ffffff']
+
+/** Uma linha de log com as cores do terminal aplicadas (os códigos não aparecem como texto). */
+function AnsiLine({ text }: { text: string }) {
+  if (!text.includes('\x1b')) return <>{text + '\n'}</>
+  const out: ReactNode[] = []
+  let style: { color?: string; fontWeight?: number; opacity?: number } = {}
+  let last = 0
+  let k = 0
+  const push = (t: string) => t && out.push(Object.keys(style).length ? <span key={k++} style={{ ...style }}>{t}</span> : t)
+  for (const m of text.matchAll(ANSI_RE)) {
+    push(text.slice(last, m.index))
+    last = m.index! + m[0].length
+    if (!m[0].endsWith('m')) continue
+    const codes = m[0].slice(2, -1).split(';').map((c) => Number(c || 0))
+    for (let i = 0; i < codes.length; i++) {
+      const c = codes[i]
+      if (c === 0) style = {}
+      else if (c === 1) style = { ...style, fontWeight: 700 }
+      else if (c === 2) style = { ...style, opacity: 0.7 }
+      else if (c === 22) style = { ...style, fontWeight: undefined, opacity: undefined }
+      else if (c >= 30 && c <= 37) style = { ...style, color: ANSI_COLORS[c - 30] }
+      else if (c >= 90 && c <= 97) style = { ...style, color: ANSI_BRIGHT[c - 90] }
+      else if (c === 39) style = { ...style, color: undefined }
+      else if ((c === 38 || c === 48) && codes[i + 1] === 5) i += 2
+      else if ((c === 38 || c === 48) && codes[i + 1] === 2) i += 4
+    }
+    style = Object.fromEntries(Object.entries(style).filter(([, v]) => v !== undefined))
+  }
+  push(text.slice(last))
+  out.push('\n')
+  return <>{out}</>
 }

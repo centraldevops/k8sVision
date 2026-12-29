@@ -6,6 +6,7 @@ import { DetailsPanel } from './components/DetailsPanel'
 import { AiSettings } from './components/AiSettings'
 import { AiPanel } from './components/AiPanel'
 import { ClusterPrefs } from './components/ClusterPrefs'
+import { EventLogPrefs } from './components/EventLogPrefs'
 import { Icon } from './components/icons'
 import { DialogProvider, useDialog } from './components/Dialog'
 import { CommandPalette } from './components/CommandPalette'
@@ -13,7 +14,6 @@ import { CreateResource } from './components/CreateResource'
 import { Dock, type DockTab } from './components/Dock'
 import { HelmCharts, HelmReleases } from './components/Helm'
 import { ImportKubeconfig, type ImportRequest } from './components/ImportKubeconfig'
-import { LensImport } from './components/LensImport'
 import { Security } from './components/Security'
 import { Applications } from './components/Applications'
 import { Overview } from './components/Overview'
@@ -41,7 +41,6 @@ function Main() {
     setDockOpen(true)
   }
   const [paletteOpen, setPaletteOpen] = useState(false)
-  const [lensOpen, setLensOpen] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || (e.shiftKey && e.key.toLowerCase() === 'p'))) {
@@ -246,7 +245,6 @@ function Main() {
         onContext={switchContext}
         onAddPaste={addPaste}
         onAddFile={addFile}
-        onImportLens={() => setLensOpen(true)}
         onRemoveSource={removeSource}
         onRenameSource={renameSource}
         kinds={kinds}
@@ -313,6 +311,7 @@ function Main() {
                 {view.type === 'settings' && (
                   <div className="prefs-scroll">
                     <ClusterPrefs onChanged={() => void loadContexts()} />
+                    <EventLogPrefs />
                     <AiSettings onChanged={() => void loadAi()} />
                   </div>
                 )}
@@ -383,17 +382,6 @@ function Main() {
         />
       )}
       {importReq && <ImportKubeconfig request={importReq} onClose={() => setImportReq(null)} onImported={onImported} />}
-      {lensOpen && (
-        <LensImport
-          onClose={() => setLensOpen(false)}
-          onImported={async (count) => {
-            setLensOpen(false)
-            dialog.notify(`${count} kubeconfig(s) importado(s) do Lens`)
-            await loadContexts()
-            setRefreshKey((k) => k + 1)
-          }}
-        />
-      )}
       {paletteOpen && (
         <CommandPalette
           onClose={() => setPaletteOpen(false)}
@@ -413,7 +401,6 @@ function Main() {
             { id: 'refresh', label: 'Atualizar dados', hint: 'F5', run: () => setRefreshKey((k) => k + 1) },
             { id: 'import:paste', label: 'Adicionar kubeconfig colando o texto', hint: 'clusters', run: addPaste },
             { id: 'import:file', label: 'Adicionar kubeconfig de um arquivo', hint: 'clusters', run: () => void addFile() },
-            { id: 'import:lens', label: 'Importar clusters do Lens', hint: 'clusters', run: () => setLensOpen(true) },
             ...contexts.map((c) => ({ id: `ctx:${c.id}`, label: `Trocar para o cluster ${c.name}`, hint: c.sourceLabel, run: () => void switchContext(c.id) })),
             { id: 'ns:all', label: 'Namespace: todos', hint: 'namespace', run: () => setNamespace('') },
             ...namespaces.map((n) => ({ id: `ns:${n}`, label: `Namespace: ${n}`, hint: 'namespace', run: () => setNamespace(n) }))

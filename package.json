@@ -1,7 +1,7 @@
 {
   "name": "kubora",
   "productName": "K8sVision",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "IDE desktop para gerenciar clusters Kubernetes",
   "type": "module",
   "main": "out/main/index.js",
@@ -50,7 +50,8 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "perMachine": false,
-      "shortcutName": "K8sVision"
+      "shortcutName": "K8sVision",
+      "include": "build/installer.nsh"
     },
     "dmg": {
       "artifactName": "${productName}-${version}-${arch}.${ext}"

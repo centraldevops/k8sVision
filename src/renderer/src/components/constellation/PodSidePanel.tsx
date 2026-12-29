@@ -14,7 +14,7 @@
  *    Usuário e senha nunca aparecem; valores vindos de Secret não são lidos, só a referência.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { AppMetrics, SecurityData, Series } from '@shared/api'
+import type { AppMetrics, EventLogConfig, SecurityData, Series } from '@shared/api'
 import { age, type KubeObject } from '@shared/resources'
 import { detect } from '@shared/tech'
 import { errorText, formatBytes, formatCores, kube } from '../../util'
@@ -139,6 +139,8 @@ export function PodSidePanel({ pod, podKey, mode, oom, metricsError, onClose, on
     { id: 'jvm', label: 'JVM', icon: 'cpu' },
     { id: 'db', label: 'DB', icon: 'storage' }
   ]
+  // JVM só aparece quando o pod roda Java; as outras abas ficam sempre à vista.
+  const mainTabs = TABS.filter((t) => t.id !== 'jvm' || tech?.tech === 'java' || tab === 'jvm')
 
   return (
     <aside className="cs-side cs-ui" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
@@ -185,9 +187,9 @@ export function PodSidePanel({ pod, podKey, mode, oom, metricsError, onClose, on
       </header>
 
       <nav className="cs-side-tabs" role="tablist">
-        {TABS.map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>
-            <Icon name={t.icon} size={13} /> {t.label}
+        {mainTabs.map((t) => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)} title={t.label}>
+            <Icon name={t.icon} size={13} /> <span className="cs-tab-l">{t.label}</span>
             {t.badge && <span className="cs-tab-n">{t.badge}</span>}
           </button>
         ))}
@@ -330,16 +332,43 @@ function DetailsTab({ pod, obj, main, metricsError }: { pod?: PodPoint; obj?: Ku
 // ---------------------------------------------------------------------------
 
 function EventsTab({ events }: { events?: KubeObject[] }) {
+  const [cfg, setCfg] = useState<EventLogConfig>()
+  useEffect(() => {
+    kube()
+      .eventLogConfig()
+      .then(setCfg)
+      .catch(() => undefined)
+  }, [])
+  // Histórico ligado mas sem conseguir gravar na pasta: avisa e aponta para Preferências.
+  const note = cfg?.enabled && !cfg.writable && (
+    <div className="hint warn-hint small">Não foi possível gravar o histórico de eventos em {cfg.dir}. Escolha outra pasta em Preferências › Histórico de eventos.</div>
+  )
   if (!events) return <Loading />
-  if (!events.length) return <div className="muted small">Nenhum evento recente para este pod (o Kubernetes guarda eventos por cerca de 1 hora).</div>
+  if (!events.length)
+    return (
+      <>
+        {note}
+        <div className="muted small">
+          Nenhum evento deste pod. O Kubernetes guarda eventos por cerca de 1 hora.
+          {cfg && !cfg.enabled && ' Para guardar por mais tempo, ligue o histórico de eventos em Preferências.'}
+        </div>
+      </>
+    )
   const ts = (e: KubeObject) => Date.parse(e.lastTimestamp ?? e.eventTime ?? e.metadata.creationTimestamp ?? '') || 0
   return (
+    <>
+    {note}
     <ul className="cs-events">
       {[...events].sort((a, b) => ts(b) - ts(a)).map((e) => (
-        <li key={e.metadata.uid ?? e.metadata.name} className={e.type === 'Warning' ? 'warn' : ''}>
+        <li key={e.metadata.uid ?? e.metadata.name} className={`${e.type === 'Warning' ? 'warn' : ''} ${e.k8svisionSaved ? 'saved' : ''}`}>
           <div>
             <b>{e.reason}</b>
             {e.count > 1 && <span className="muted small"> ×{e.count}</span>}
+            {e.k8svisionSaved && (
+              <span className="ev-saved" title="Este evento já saiu do cluster; o K8sVision guardou quando ele aconteceu">
+                guardado
+              </span>
+            )}
             <span className="push" />
             <span className="muted small">há {age(new Date(ts(e)).toISOString())}</span>
           </div>
@@ -347,6 +376,7 @@ function EventsTab({ events }: { events?: KubeObject[] }) {
         </li>
       ))}
     </ul>
+    </>
   )
 }
 
@@ -452,7 +482,6 @@ function JvmTab({ obj, main, tech }: { obj?: KubeObject; main?: any; tech?: { te
   const lim = obj.spec?.containers?.find((c: any) => c.name === main?.name)?.resources?.limits?.memory
   return (
     <>
-      <div className="muted small">Fonte: {m.detail}</div>
       {m.jvm ? <JvmView samples={m.jvm} limit={lim ? parseMem(lim) : 0} /> : null}
       {m.jvmError && <div className="hint warn-hint">Não foi possível ler a JVM dentro do pod: {m.jvmError}.</div>}
       {!m.jvm && m.heapUsed?.length ? (

@@ -258,12 +258,6 @@ tbody tr.checked { background: #2bb3a312; }
 kbd { font: 11px ui-monospace, Consolas, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--muted); }
 
 /* Importar do Lens */
-.lens-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
-.lens-item { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); }
-.lens-item.on { border-color: var(--accent); }
-.lens-main { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
-.lens-main .chip { margin-left: 8px; }
-.lens-label { margin: 6px 0 0 26px; width: calc(100% - 26px); }
 /* Detalhes do nó: pods e shell no host */
 .node-pods .toolbar.flush { padding: 0 0 10px; }
 table.clickable tbody tr { cursor: pointer; }
@@ -1177,10 +1171,10 @@ button.icon-btn { display: inline-flex; align-items: center; justify-content: ce
 .cs-describe-text mark.cur { background: #f59e0b; color: #000; }
 
 /* Barra lateral do pod nas Constelações */
-.cs-side { position: absolute; top: 0; right: 0; bottom: 0; z-index: 6; width: min(510px, 92%); display: flex; flex-direction: column; background: #0a1016; border-left: 1px solid #1f2b38; box-shadow: -18px 0 40px #0008; animation: cs-side-in .22s ease-out both; cursor: default; user-select: text; }
+.cs-side { position: absolute; top: 0; right: 0; bottom: 0; z-index: 6; width: var(--cs-side-w, min(510px, 92%)); display: flex; flex-direction: column; background: #0a1016; border-left: 1px solid #1f2b38; box-shadow: -18px 0 40px #0008; animation: cs-side-in .22s ease-out both; cursor: default; user-select: text; }
 @keyframes cs-side-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
-.cs-root.has-side .cs-zoom { right: calc(min(510px, 92%) + 14px); }
-.cs-root.has-side .cs-oom-alert { right: calc(min(510px, 92%) + 62px); }
+.cs-root.has-side .cs-zoom { right: calc(var(--cs-side-w, min(510px, 92%)) + 14px); }
+.cs-root.has-side .cs-oom-alert { right: calc(var(--cs-side-w, min(510px, 92%)) + 62px); }
 .cs-side-head { padding: 12px 16px 10px; border-bottom: 1px solid #1a2430; display: flex; flex-direction: column; gap: 4px; }
 .cs-side-top { display: flex; align-items: center; gap: 4px; }
 .cs-side-top .push { flex: 1; }
@@ -1602,3 +1596,41 @@ tr.inspected td:first-child { box-shadow: inset 3px 0 0 #14b8a6; }
 .table-view.with-footer > .nt.has-drawer { width: calc(100cqw - 32px - min(380px, 92vw) - 12px); }
 .nt-cp-row { flex-wrap: nowrap; }
 .nt-cp-row .nt-rack, .nt.has-drawer .nt-cp-row .nt-rack { width: auto; flex: 0 1 214px; min-width: 128px; }
+
+/* Constelações: selo de OOMKill no topo, card fora do caminho da barra lateral e menu "Mais" das abas. */
+.cs-root.has-side .cs-top { right: calc(var(--cs-side-w, min(510px, 92%)) + 12px); }
+.cs-oom-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fdba74; background: #2a1408dd; border: 1px solid #9a3412; }
+.cs-oom-badge.lvl-alto { color: #fecaca; background: #3b0d10dd; border-color: #dc2626; box-shadow: 0 0 14px #ef444433; }
+.cs-oom-badge:hover, .cs-oom-badge.on { filter: brightness(1.2); }
+.cs-root.has-side .cs-oom-alert { top: 56px; bottom: auto; left: 16px; right: auto; max-width: calc(100% - var(--cs-side-w, min(510px, 92%)) - 40px); }
+.cs-oom-alert li .linkish { cursor: pointer; text-decoration: underline dotted; }
+.cs-side-tabs { flex-wrap: nowrap; }
+.cs-side-tabs button { padding: 9px 7px; }
+/* Borda da barra lateral do pod: arrastar para os lados muda a largura. */
+.cs-side-resize { position: absolute; top: 0; bottom: 0; z-index: 7; width: 9px; margin-right: -4px; cursor: col-resize; touch-action: none; }
+.cs-side-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background .15s; }
+.cs-side-resize:hover::after, .cs-side-resize.on::after { background: #38bdf8; width: 2px; }
+.cs-side-resize .grip { position: absolute; top: 50%; left: 1px; width: 7px; height: 34px; margin-top: -17px; border-radius: 4px; background: #1f2b38; border: 1px solid #334155; opacity: .8; }
+.cs-side-resize:hover .grip, .cs-side-resize.on .grip { background: #38bdf8; border-color: #38bdf8; opacity: 1; }
+.cs-root.resizing, .cs-root.resizing * { cursor: col-resize !important; user-select: none !important; }
+.cs-root.resizing .cs-side { animation: none; }
+/* Abas da barra lateral numa linha só; em barra estreita, as não ativas ficam só com o ícone. */
+.cs-side { container-type: inline-size; }
+.cs-side-tabs { overflow-x: auto; scrollbar-width: none; }
+.cs-side-tabs button { padding: 9px 6px; gap: 4px; }
+@container (max-width: 500px) {
+  .cs-side-tabs button:not(.on) .cs-tab-l { display: none; }
+  .cs-side-tabs button { padding: 9px 8px; }
+}
+/* Evento que já saiu do cluster e foi guardado pelo K8sVision. */
+.ev-saved { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; font-size: 10px; font-weight: 500; color: #a5b4fc; background: #312e8133; border: 1px solid #4f46e566; vertical-align: 1px; }
+.cs-events li.saved { opacity: .85; }
+/* Preferências › Histórico de eventos */
+.evlog { border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2, #0f151c); }
+.evlog.off { opacity: .6; }
+.evlog-row { display: grid; grid-template-columns: 130px 1fr; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); align-items: start; }
+.evlog-row:last-child { border-bottom: none; }
+.evlog-k { font-size: 12px; color: var(--muted); padding-top: 3px; }
+.evlog-v { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.evlog-dir { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.evlog-actions { display: flex; gap: 6px; width: 100%; }

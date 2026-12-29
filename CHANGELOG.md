@@ -2,6 +2,16 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.5.1 — 29/12/2026
+
+- Histórico de eventos: nova seção em Preferências, desligada por padrão. Ligada, o K8sVision guarda a cada minuto os eventos do cluster aberto (todos os namespaces e tipos de objeto, Normal e Warning) por 1 a 90 dias (padrão 7). Os que já saíram do cluster aparecem marcados como "guardado" na aba Eventos dos detalhes, na barra do pod e no Describe. A pasta sugerida é dados\eventos dentro da pasta de instalação, com opção de escolher outra (o histórico vai junto), ver o espaço usado e limpar. O instalador mantém essa pasta ao atualizar.
+- Constelações: aglomerados distribuídos para ocupar a tela, com os namespaces críticos primeiro; bolhas pequenas sem texto e com espaço entre elas; alerta de OOMKill recolhido num selo da barra do topo, com os pods clicáveis.
+- Barra lateral do pod: largura ajustável arrastando a borda (duplo clique volta ao padrão), com as constelações se reorganizando no espaço livre. Abas Segurança e DB de volta na barra, sem o menu "Mais", e só ícones quando a barra fica estreita.
+- Logs: cores ANSI das aplicações exibidas como cores, em vez de códigos.
+- JVM: topo da aba mais limpo, detalhes nas dicas, e aviso claro quando o heap máximo passa do limit do contêiner.
+- Describe do pod sem eventos explica por que a lista está vazia.
+- Removida a importação de clusters do Lens: adicione clusters colando o kubeconfig ou escolhendo um arquivo.
+
 ## 0.5.0 — 29/12/2026
 
 - Nós: nova Topologia dos nós abaixo da tabela. O cluster fica no alto, os control-planes logo abaixo e os workers embaixo, ligados por cabos com fluxo animado cuja cor e velocidade seguem a carga. Cada nó é um rack com CPU, memória, LEDs, alerta e uma célula por pod (clicar abre o pod). Em AKS, EKS, GKE e outros gerenciados, o plano de controle aparece como gerenciado e os workers se agrupam por node pool ou zona. Com muitos nós a vista fica compacta.

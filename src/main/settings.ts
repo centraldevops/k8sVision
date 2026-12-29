@@ -25,6 +25,16 @@ export interface Settings {
   readSystemKubeconfig?: boolean
   /** Servidor MCP local para a IA ver e operar o app. Desligado por padrão. */
   aiMcpEnabled?: boolean
+  /** Histórico de eventos guardado pelo app. Desligado por padrão. */
+  eventLog?: EventLogSettings
+}
+
+export interface EventLogSettings {
+  enabled?: boolean
+  /** Pasta escolhida; sem valor, usa a sugerida (dados\eventos na pasta de instalação). */
+  dir?: string
+  /** Por quantos dias guardar cada evento depois da última vez que aconteceu. */
+  days?: number
 }
 
 const file = () => join(app.getPath('userData'), 'settings.json')

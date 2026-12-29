@@ -527,31 +527,22 @@ export function JvmView({ samples, limit }: { samples: JvmSample[]; limit: numbe
   const totalGcPct = last.uptime ? (gcTotal(last) / last.uptime) * 100 : 0
   return (
     <>
-      <div className="jvm-head muted small">
-        <span>{last.vm ?? 'JVM'}{last.javaVersion ? ` · Java ${last.javaVersion}` : ''}</span>
-        {last.gcPolicy && <span>· GC {last.gcPolicy}</span>}
-        <span>· no ar há {dur(last.uptime)}</span>
-        <span>· pod {last.pod}</span>
-      </div>
-      <div className="jvm-kpis">
-        <div>
+      <div className="jvm-kpis" title={[last.vm ?? 'JVM', last.javaVersion && `Java ${last.javaVersion}`, last.gcPolicy && `GC ${last.gcPolicy}`, `no ar há ${dur(last.uptime)}`, `pod ${last.pod}`].filter(Boolean).join(' · ')}>
+        <div title={`de ${formatBytes(last.heapMax)} (${Math.round(heapPct)}%) · alocado ${formatBytes(last.heapCommitted)}`}>
           <span className="muted small">Heap usado</span>
           <b className={heapPct >= 90 ? 'error' : heapPct >= 75 ? 'warn' : ''}>{formatBytes(last.heapUsed)}</b>
-          <span className="muted small">de {formatBytes(last.heapMax)} ({Math.round(heapPct)}%) · alocado {formatBytes(last.heapCommitted)}</span>
         </div>
         <div>
           <span className="muted small">Metaspace</span>
           <b>{formatBytes(last.metaspace)}</b>
-          <span className="muted small">classes carregadas</span>
         </div>
         <div>
           <span className="muted small">Threads</span>
           <b>{last.threads ?? '—'}</b>
         </div>
-        <div>
+        <div title="Desde que a JVM subiu">
           <span className="muted small">Tempo em GC</span>
           <b className={totalGcPct >= 10 ? 'error' : totalGcPct >= 3 ? 'warn' : ''}>{totalGcPct.toFixed(2)}%</b>
-          <span className="muted small">desde que subiu</span>
         </div>
       </div>
       <table className="compact jvm-gc">
@@ -576,7 +567,9 @@ export function JvmView({ samples, limit }: { samples: JvmSample[]; limit: numbe
       </table>
       {limit > 0 && last.heapMax > limit * 0.8 && (
         <div className="hint warn-hint">
-          O heap máximo ({formatBytes(last.heapMax)}) está perto do limit do contêiner ({formatBytes(limit)}). Some metaspace e threads e o pod pode levar OOMKilled.
+          {last.heapMax > limit
+            ? `O heap máximo (${formatBytes(last.heapMax)}) é maior que o limit do contêiner (${formatBytes(limit)}): se o heap crescer, o pod leva OOMKilled antes de a JVM chegar ao máximo.`
+            : `O heap máximo (${formatBytes(last.heapMax)}) está perto do limit do contêiner (${formatBytes(limit)}). Somando metaspace e threads, o pod pode levar OOMKilled.`}
         </div>
       )}
       {samples.length < 2 && <div className="muted small">Primeira leitura feita. O app lê a JVM a cada 20 s enquanto este painel está aberto e guarda a última hora.</div>}

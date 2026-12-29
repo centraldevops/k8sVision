@@ -11,6 +11,7 @@ import { StreamManager } from './streams'
 import { TerminalManager } from './terminal'
 import { AiTools } from './aitools'
 import { History } from './history'
+import { EventLog } from './eventlog'
 import { appMetrics, listApplications, podHistory, serviceTraffic } from './apps'
 
 // Apps abertos pelo Finder/Dock não herdam o PATH do terminal. Plugins de autenticação
@@ -36,6 +37,7 @@ process.on('unhandledRejection', (reason) => {
 const here = fileURLToPath(new URL('.', import.meta.url))
 let kube: KubeManager
 let history: History
+let eventLog: EventLog
 let streams: StreamManager
 let helm: HelmManager
 let terminals: TerminalManager
@@ -104,6 +106,7 @@ function registerIpc(): void {
     streams.stopAll()
     kube.useContext(id)
     void history.tick()
+    void eventLog.tick()
   })
   handle('kubeconfig:pickFile', async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender)
@@ -120,11 +123,6 @@ function registerIpc(): void {
     return { text: readFileSync(path, 'utf8'), path, name: basename(path) }
   })
   handle('kubeconfig:inspect', (_e, text: string) => kube.inspectKubeconfig(text))
-  handle('kubeconfig:findLens', () => kube.findLensKubeconfigs())
-  handle('kubeconfig:importLens', (_e, path: string, label: string) => {
-    streams.stopAll()
-    return kube.importLensKubeconfig(path, label)
-  })
   handle('kubeconfig:import', (_e, text: string, opts: { label: string; origin?: string }) => {
     streams.stopAll()
     return kube.importKubeconfig(text, opts)
@@ -155,7 +153,17 @@ function registerIpc(): void {
   handle('res:drain', (_e, node: string) => kube.drain(node))
   handle('res:podsOnNode', (_e, node: string) => kube.podsOnNode(node))
   handle('cluster:nodeMetrics', () => kube.nodeMetrics())
-  handle('res:events', (_e, ref: ResourceRef) => kube.eventsFor(ref))
+  handle('events:config', () => eventLog.config())
+  handle('events:setConfig', (_e, next: { enabled?: boolean; dir?: string | null; days?: number }) => eventLog.setConfig(next))
+  handle('events:clear', () => eventLog.clear())
+  handle('events:openDir', () => shell.openPath(eventLog.config().dir))
+  handle('events:pickDir', async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const opts: Electron.OpenDialogOptions = { title: 'Pasta do histórico de eventos', defaultPath: eventLog.config().dir, properties: ['openDirectory', 'createDirectory'] }
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    return res.canceled ? undefined : res.filePaths[0]
+  })
+  handle('res:events', async (_e, ref: ResourceRef) => eventLog.merge(ref, await kube.eventsFor(ref)))
 
   handle('cluster:overview', () => kube.overview())
   handle('cluster:capacity', () => kube.capacity())
@@ -268,6 +276,8 @@ app.whenReady().then(() => {
   ai = new AiTools(kube, () => mainWindow)
   history = new History(kube)
   history.start()
+  eventLog = new EventLog(kube)
+  eventLog.start()
   void ai.init()
   registerIpc()
   createWindow()
@@ -277,6 +287,7 @@ app.whenReady().then(() => {
 })
 
 app.on('before-quit', () => {
+  eventLog?.stop()
   streams?.stopAll()
   terminals?.closeAll()
   ai?.dispose()

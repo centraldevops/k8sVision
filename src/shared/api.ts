@@ -260,6 +260,25 @@ export interface NodeMemoryReport {
   cgroups: { path: string; bytes: number }[]
 }
 
+/** Estado do histórico de eventos para a tela de Preferências. */
+export interface EventLogConfig {
+  enabled: boolean
+  /** Pasta em uso. */
+  dir: string
+  /** Pasta sugerida (dados\eventos na pasta de instalação). */
+  suggested: string
+  /** true quando a pessoa escolheu outra pasta. */
+  custom: boolean
+  days: number
+  dayOptions: number[]
+  writable: boolean
+  /** Clusters com histórico na pasta. */
+  clusters: number
+  bytes: number
+  eventsLoaded: number
+  packaged: boolean
+}
+
 export interface PortForwardInfo {
   id: string
   namespace: string
@@ -354,9 +373,6 @@ export interface KubeApi {
   inspectKubeconfig(text: string): Promise<KubeconfigPreview>
   /** Valida e guarda o kubeconfig no armazenamento do app (não mexe em ~/.kube/config). */
   importKubeconfig(text: string, opts: { label: string; origin?: string }): Promise<{ added: number; sourceId: string; activated?: string; warnings: string[] }>
-  /** Kubeconfigs guardados pelo Lens/OpenLens neste computador (sem credenciais na resposta). */
-  findLensKubeconfigs(): Promise<{ path: string; file: string; preview?: KubeconfigPreview; error?: string; imported?: string }[]>
-  importLensKubeconfig(path: string, label: string): Promise<{ added: number; sourceId: string; activated?: string; warnings: string[] }>
   removeKubeconfigSource(sourceId: string): Promise<void>
   renameKubeconfigSource(sourceId: string, label: string): Promise<void>
   /** Leitura automática do kubeconfig do sistema (desligada por padrão). */
@@ -382,6 +398,12 @@ export interface KubeApi {
   /** Cria um pod temporário e privilegiado no nó para ler a memória do host, e o apaga em seguida. */
   inspectNodeMemory(node: string, image: string): Promise<NodeMemoryReport>
   eventsFor(ref: ResourceRef): Promise<KubeObject[]>
+  /** Histórico de eventos (Preferências). */
+  eventLogConfig(): Promise<EventLogConfig>
+  setEventLogConfig(next: { enabled?: boolean; dir?: string | null; days?: number }): Promise<EventLogConfig>
+  clearEventLog(): Promise<EventLogConfig>
+  openEventLogDir(): Promise<string>
+  pickEventLogDir(): Promise<string | undefined>
   // Painel
   overview(): Promise<ClusterOverview>
   /** Dados para o painel de saúde e capacidade da tela de Nós. */

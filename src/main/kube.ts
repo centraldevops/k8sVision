@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import * as k8s from '@kubernetes/client-node'
@@ -200,51 +200,6 @@ export class KubeManager {
     return { added: parsed.preview.contexts.length, sourceId, activated, warnings: parsed.preview.warnings }
   }
 
-  /**
-   * Procura kubeconfigs que o Lens/OpenLens guardou na pasta dele, para importar no K8sVision.
-   * Devolve só nomes, endereços e o tipo de autenticação, nunca credenciais.
-   */
-  findLensKubeconfigs(): { path: string; file: string; preview?: KubeconfigPreview; error?: string; imported?: string }[] {
-    const base = process.env.APPDATA ?? join(homedir(), process.platform === 'darwin' ? 'Library/Application Support' : '.config')
-    const dirs = ['Lens', 'OpenLens', 'Freelens'].map((d) => join(base, d, 'kubeconfigs'))
-    const settings = loadSettings()
-    const importedHashes = new Map<string, string>()
-    for (const imp of settings.imported ?? []) {
-      try {
-        importedHashes.set(parseKubeconfig(readFileSync(join(importsDir(), `${imp.id}.yaml`), 'utf8')).hash, imp.label)
-      } catch {
-        /* ignorado */
-      }
-    }
-    const out: { path: string; file: string; preview?: KubeconfigPreview; error?: string; imported?: string }[] = []
-    const seen = new Set<string>()
-    for (const dir of dirs) {
-      if (!existsSync(dir)) continue
-      for (const file of readdirSync(dir)) {
-        const path = join(dir, file)
-        try {
-          if (!statSync(path).isFile() || statSync(path).size > MAX_KUBECONFIG_BYTES) continue
-          const text = readFileSync(path, 'utf8')
-          if (!/clusters\s*:/.test(text)) continue
-          const parsed = parseKubeconfig(text, dir)
-          if (seen.has(parsed.hash)) continue
-          seen.add(parsed.hash)
-          out.push({ path, file, preview: parsed.preview, imported: importedHashes.get(parsed.hash) })
-        } catch (err) {
-          out.push({ path, file, error: (err as Error).message })
-        }
-      }
-    }
-    return out
-  }
-
-  /** Importa um kubeconfig encontrado por findLensKubeconfigs (só aceita arquivos dessas pastas). */
-  importLensKubeconfig(path: string, label: string) {
-    const allowed = this.findLensKubeconfigs().some((k) => k.path === path && k.preview)
-    if (!allowed) throw new Error('Arquivo não encontrado entre os kubeconfigs do Lens.')
-    return this.importKubeconfig(readFileSync(path, 'utf8'), { label, origin: path })
-  }
-
   removeSource(sourceId: string): void {
     const settings = loadSettings()
     if (sourceId.startsWith('imported:')) {
@@ -346,6 +301,12 @@ export class KubeManager {
   /** Chave do cluster ativo, usada para separar o histórico por cluster. */
   currentKey(): string | undefined {
     return this.active ? keyOf(this.active.source.id, this.active.context) : undefined
+  }
+
+  /** Todos os eventos do cluster ativo agora (para o registro local de eventos). */
+  async allEvents(): Promise<KubeObject[]> {
+    const res = await this.core.listEventForAllNamespaces({})
+    return (res.items as unknown as KubeObject[]).map(clean)
   }
 
   /** Quantos pods estão em execução agora. */

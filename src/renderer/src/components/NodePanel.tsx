@@ -648,7 +648,7 @@ function MetricsTab({ node }: { node: KubeObject }) {
 
 function EventsTab({ events }: { events?: KubeObject[] }) {
   if (!events) return <div className="muted">Carregando…</div>
-  if (events.length === 0) return <div className="np-card muted small">Nenhum evento recente do nó. O cluster guarda eventos por pouco tempo, em geral 1 hora.</div>
+  if (events.length === 0) return <div className="np-card muted small">Nenhum evento do nó. O cluster guarda eventos por cerca de 1 hora; para guardar por mais tempo, ligue o histórico de eventos em Preferências.</div>
   return (
     <div className="np-card np-list">
       {events.map((e: any) => (
@@ -658,6 +658,11 @@ function EventsTab({ events }: { events?: KubeObject[] }) {
               {e.type} · {e.reason}
               {e.count > 1 ? ` ×${e.count}` : ''}
             </span>
+            {e.k8svisionSaved && (
+              <span className="ev-saved" title="Este evento já saiu do cluster; o K8sVision guardou quando ele aconteceu">
+                guardado
+              </span>
+            )}
             <span className="mono muted small">{age(e.lastTimestamp ?? e.eventTime ?? e.metadata.creationTimestamp)}</span>
           </div>
           <div className="np-ev-msg">{e.message}</div>

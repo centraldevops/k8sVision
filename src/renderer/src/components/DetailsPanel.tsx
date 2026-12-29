@@ -793,7 +793,14 @@ function Events({ refObj }: { refObj: ResourceRef }) {
         {events.map((e) => (
           <tr key={e.metadata.uid}>
             <td className={e.type === 'Warning' ? 'warn' : ''}>{e.type}</td>
-            <td>{e.reason}</td>
+            <td>
+              {e.reason}
+              {e.k8svisionSaved && (
+                <span className="ev-saved" title="Este evento já saiu do cluster; o K8sVision guardou quando ele aconteceu">
+                  guardado
+                </span>
+              )}
+            </td>
             <td>{e.message}</td>
             <td>{e.count ?? 1}</td>
             <td>{age(e.lastTimestamp ?? e.eventTime ?? e.metadata.creationTimestamp)}</td>

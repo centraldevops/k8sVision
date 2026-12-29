@@ -29,7 +29,8 @@ function truncate(s: string, max: number) {
 
 export const PodBubble = memo(function PodBubble({ id, r, level, name, value, restarts, selected, dim, oom, bind, onSelect, onHover }: Props) {
   const ref = useCallback((el: SVGGElement | null) => bind(id, el), [bind, id])
-  const showText = r >= 17
+  // Bolhas pequenas ficam sem texto: nome e valor aparecem no card ao passar o mouse.
+  const showText = r >= 28
   const fs = Math.max(7, Math.min(13, r / 3.6))
   const chars = Math.max(4, Math.floor((r * 1.7) / (fs * 0.62)))
   const h = hash(id)

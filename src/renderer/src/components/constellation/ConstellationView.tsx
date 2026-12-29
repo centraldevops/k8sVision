@@ -32,6 +32,8 @@ const MIN_R = 14
 const MAX_R = 80
 const REFRESH = [0, 10, 15, 30]
 const MODE_KEY = 'k8svision.constellation.mode'
+const SIDE_W_KEY = 'k8svision.constellation.sideWidth'
+const SIDE_MIN = 380
 
 type Cam = { x: number; y: number; k: number }
 
@@ -58,9 +60,13 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
   /** Pod aberto na barra lateral de detalhes. */
   const [side, setSide] = useState<string>()
   const [focusNs, setFocusNs] = useState<string>()
+  /** Card de risco de OOMKill aberto; recolhido, vira só o selo no topo. */
   const [alertOpen, setAlertOpen] = useState(true)
-  const [alertDismissed, setAlertDismissed] = useState<string>()
   const host = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLDivElement>(null)
+  /** Largura da barra lateral do pod, ajustável arrastando a borda; fica guardada. */
+  const [sideW, setSideW] = useState(() => Number(localStorage.getItem(SIDE_W_KEY)) || 510)
+  const [resizing, setResizing] = useState(false)
   const [size, setSize] = useState({ width: 1000, height: 600 })
   const [cam, setCam] = useState<Cam>({ x: 20, y: 20, k: 1 })
 
@@ -97,15 +103,29 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
   // Layout: só refeito quando muda o conjunto de pods, o modo ou a largura (em faixas).
   const layoutCache = useRef<{ sig: string; clusters: ClusterLayout[] }>({ sig: '', clusters: [] })
   const widthBucket = Math.max(900, Math.round(size.width / 200) * 200)
-  const sig = `${mode}|${widthBucket}|${metricsError ? 'nm' : 'm'}|${pods
+  // Proporção da tela em faixas, para o layout não mudar a cada pixel de redimensionamento.
+  const aspect = Math.round((size.width / Math.max(300, size.height)) * 4) / 4
+  // Gravidade de cada namespace (2 crítico, 1 atenção, 0 saudável): os mais graves vêm primeiro.
+  const nsTone = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const p of pods) {
+      const l = metricsError ? 'unknown' : levelOf(p, mode)
+      m.set(p.ns, Math.max(m.get(p.ns) ?? 0, l === 'crit' ? 2 : l === 'warn' ? 1 : 0))
+    }
+    return m
+  }, [pods, mode, metricsError])
+  const sig = `${mode}|${aspect}|${metricsError ? 'nm' : 'm'}|${[...nsTone].map(([n, t]) => n + t).sort().join(',')}|${pods
     .map((p) => p.key)
     .sort()
     .join(',')}`
   if (layoutCache.current.sig !== sig) {
     const groups = new Map<string, { key: string; r: number }[]>()
     for (const p of pods) groups.set(p.ns, [...(groups.get(p.ns) ?? []), { key: p.key, r: radiusOf(p) }])
-    const ordered = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([ns, items]) => ({ ns, items }))
-    layoutCache.current = { sig, clusters: layoutClusters(ordered, widthBucket / 0.85) }
+    const weight = (items: { r: number }[]) => items.reduce((n, i) => n + i.r * i.r, 0)
+    const ordered = [...groups.entries()]
+      .sort((a, b) => (nsTone.get(b[0]) ?? 0) - (nsTone.get(a[0]) ?? 0) || weight(b[1]) - weight(a[1]) || a[0].localeCompare(b[0]))
+      .map(([ns, items]) => ({ ns, items }))
+    layoutCache.current = { sig, clusters: layoutClusters(ordered, aspect) }
   }
   const clusters = layoutCache.current.clusters
   const byKey = useMemo(() => new Map(pods.map((p) => [p.key, p])), [pods])
@@ -131,8 +151,12 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
   const motion = useBubbleMotion(targets, origin)
 
   // Enquadra o desenho todo (ou um namespace).
+  /** true depois que a pessoa mexe no zoom ou arrasta a vista; enquadrar zera. */
+  const userCam = useRef(false)
   const fit = useCallback(
-    (only?: string) => {
+    // Com a barra lateral aberta, enquadra na área que fica livre à esquerda dela.
+    (only?: string, width = side ? size.width - Math.min(sideW, size.width * 0.92) : size.width) => {
+      userCam.current = false
       const list = only ? clusters.filter((c) => c.ns === only) : clusters
       if (!list.length) return
       const x1 = Math.min(...list.map((c) => c.cx - c.R))
@@ -140,20 +164,22 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
       const y1 = Math.min(...list.map((c) => c.cy - c.R - LABEL_H))
       const y2 = Math.max(...list.map((c) => c.cy + c.R))
       const pad = 30
-      const k = Math.max(0.15, Math.min(only ? 2.2 : 1.2, (size.width - pad * 2) / (x2 - x1), (size.height - pad * 2) / (y2 - y1)))
-      setCam({ k, x: (size.width - (x2 - x1) * k) / 2 - x1 * k, y: (size.height - (y2 - y1) * k) / 2 - y1 * k })
+      // A faixa de controles do topo ocupa uns 50 px: o desenho começa abaixo dela.
+      const top = 50
+      const k = Math.max(0.15, Math.min(only ? 2.2 : 1.2, (width - pad * 2) / (x2 - x1), (size.height - top - pad * 2) / (y2 - y1)))
+      setCam({ k, x: (width - (x2 - x1) * k) / 2 - x1 * k, y: top + (size.height - top - (y2 - y1) * k) / 2 - y1 * k })
     },
-    [clusters, size]
+    [clusters, size, side, sideW]
   )
   const fittedSig = useRef('')
   useEffect(() => {
     // Enquadra na primeira carga e quando muda o que está visível, não a cada atualização.
-    const s = `${clusters.map((c) => c.ns).join(',')}|${widthBucket}`
+    const s = `${clusters.map((c) => c.ns).join(',')}|${widthBucket}|${aspect}`
     if (clusters.length && fittedSig.current !== s) {
       fittedSig.current = s
       fit(focusNs)
     }
-  }, [clusters, widthBucket, fit, focusNs])
+  }, [clusters, widthBucket, aspect, fit, focusNs])
 
   // Pan arrastando o fundo; zoom com a roda do mouse no ponto do cursor.
   const drag = useRef<{ sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null)
@@ -167,17 +193,22 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
     if (!d) return
     const dx = e.clientX - d.sx
     const dy = e.clientY - d.sy
-    if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true
+    if (Math.abs(dx) + Math.abs(dy) > 3) {
+      d.moved = true
+      userCam.current = true
+    }
     setCam((c) => ({ ...c, x: d.ox + dx, y: d.oy + dy }))
   }
   const onUp = () => {
     drag.current = null
   }
-  const zoomAt = (f: number, mx = size.width / 2, my = size.height / 2) =>
-    setCam((c) => {
+  const zoomAt = (f: number, mx = size.width / 2, my = size.height / 2) => {
+    userCam.current = true
+    return setCam((c) => {
       const k = Math.max(0.15, Math.min(4, c.k * f))
       return { k, x: mx - ((mx - c.x) * k) / c.k, y: my - ((my - c.y) * k) / c.k }
     })
+  }
   useEffect(() => {
     const el = host.current
     if (!el) return
@@ -229,12 +260,48 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
     hoverTimer.current = window.setTimeout(() => setHovered(key), key ? 140 : 260)
   }, [])
   const keepHover = useCallback(() => window.clearTimeout(hoverTimer.current), [])
+  // Com a barra lateral aberta o card de OOMKill recolhe para o selo do topo.
+  useEffect(() => {
+    if (side) setAlertOpen(false)
+  }, [!!side])
+  /** Abre o pod na barra lateral e leva a bolha dele para o meio da área livre. */
+  const openFromAlert = (key: string) => {
+    setSelected(undefined)
+    setHovered(undefined)
+    setSide(key)
+    const p = motion.pos(key)
+    if (!p) return
+    const panel = Math.min(sideW, size.width * 0.92)
+    const k = Math.max(cam.k, 0.9)
+    const fx = (size.width - panel) / 2
+    setCam({ k, x: fx - p.x * k, y: size.height / 2 - p.y * k })
+    // Foco escolhido pela pessoa: não é desfeito ao mudar a largura da barra.
+    userCam.current = true
+  }
+  // Ao soltar a borda da barra lateral, as constelações cabem na área que sobrou. Se a pessoa já
+  // mexeu no zoom ou na posição, a vista fica como está e só o pod aberto é trazido para a área livre.
+  const resized = useRef(false)
+  useEffect(() => {
+    if (resizing) {
+      resized.current = true
+      return
+    }
+    if (!resized.current || !side) return
+    resized.current = false
+    const panel = Math.min(sideW, size.width * 0.92)
+    if (!userCam.current) return fit(focusNs)
+    const p = motion.pos(side)
+    if (!p) return
+    const sx = p.x * cam.k + cam.x
+    const free = size.width - panel - 60
+    if (sx > free) setCam((c) => ({ ...c, x: c.x - (sx - free) - Math.min(120, free / 3) }))
+  }, [resizing])
   // Ao abrir a barra lateral, desloca a câmera se a bolha do pod ficaria escondida atrás dela.
   useEffect(() => {
     if (!side) return
     const p = motion.pos(side)
     if (!p) return
-    const panel = Math.min(510, size.width * 0.92)
+    const panel = Math.min(sideW, size.width * 0.92)
     const sx = p.x * cam.k + cam.x
     const free = size.width - panel - 60
     if (sx > free) setCam((c) => ({ ...c, x: c.x - (sx - free) - Math.min(120, free / 3) }))
@@ -263,7 +330,11 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
   }
 
   return (
-    <div className={`cs-root ${side ? 'has-side' : ''}`}>
+    <div
+      ref={root}
+      className={`cs-root ${side ? 'has-side' : ''} ${resizing ? 'resizing' : ''}`}
+      style={{ ['--cs-side-w' as string]: `min(${sideW}px, 92%)` }}
+    >
       <div className="cs-top cs-ui">
         <div className="cs-mode" role="group" aria-label="Medida">
           <i className="cs-mode-dot" />
@@ -285,6 +356,16 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
             </>
           )}
         </div>
+        {oom.length > 0 && (
+          <button
+            className={`cs-oom-badge lvl-${oomLevel} ${alertOpen ? 'on' : ''}`}
+            onClick={() => setAlertOpen(!alertOpen)}
+            title={alertOpen ? 'Recolher o alerta de OOMKill' : 'Ver os pods com risco de OOMKill'}
+            aria-expanded={alertOpen}
+          >
+            ⚠ OOM {oom.length} · {oomLevel}
+          </button>
+        )}
         <label className="cs-refresh" title="Atualização automática das métricas">
           ↻
           <select value={every} onChange={(e) => setEvery(Number(e.target.value))}>
@@ -427,7 +508,7 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
           <span>{Math.round(cam.k * 100)}%</span>
         </div>
 
-        {oom.length > 0 && alertDismissed !== oomSig && (
+        {oom.length > 0 && alertOpen && (
           <div className={`cs-oom-alert cs-ui lvl-${oomLevel}`}>
             <div className="cs-oom-head">
               <span className="cs-oom-icon">!</span>
@@ -436,20 +517,17 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
                 {oom.length} · nível {oomLevel}
               </span>
               <span className="push" />
-              <button className="icon-btn" title={alertOpen ? 'Recolher' : 'Expandir'} onClick={() => setAlertOpen(!alertOpen)}>
-                {alertOpen ? '︿' : '﹀'}
-              </button>
-              <button className="icon-btn" title="Dispensar" onClick={() => setAlertDismissed(oomSig)}>
+              <button className="icon-btn" title="Recolher para o selo no topo" onClick={() => setAlertOpen(false)}>
                 ✕
               </button>
             </div>
-            {alertOpen && (
+            {(
               <>
                 <div className="muted small">Pods com memória acima de {Math.round(CRIT_AT * 100)}% do limit ou com crescimento acelerado.</div>
                 <ul>
                   {oom.slice(0, 8).map(({ p, pct, growth }) => (
                     <li key={p.key}>
-                      <button className="linkish" onClick={() => setSelected(p.key)} title={`${p.ns}/${p.name}`}>
+                      <button className="linkish" onClick={() => openFromAlert(p.key)} title={`Abrir ${p.ns}/${p.name} e focar a bolha`}>
                         {p.name}
                       </button>
                       <span className={pct >= CRIT_AT ? 'lv-t-crit' : 'lv-t-warn'}>
@@ -466,6 +544,39 @@ export function ConstellationView({ namespaces, hideSystem, isSystem, search, re
         )}
       </div>
 
+      {side && (
+        <div
+          className={`cs-side-resize ${resizing ? 'on' : ''}`}
+          style={{ right: `min(${sideW}px, 92%)` }}
+          title="Arraste para os lados para mudar a largura · duplo clique volta ao padrão"
+          onPointerDown={(e) => {
+            if (e.button !== 0 || !root.current) return
+            e.preventDefault()
+            const r = root.current.getBoundingClientRect()
+            const max = Math.max(SIDE_MIN, r.width - 260)
+            let w = sideW
+            setResizing(true)
+            const move = (ev: PointerEvent) => {
+              w = Math.round(Math.max(SIDE_MIN, Math.min(max, r.right - ev.clientX)))
+              setSideW(w)
+            }
+            const up = () => {
+              setResizing(false)
+              localStorage.setItem(SIDE_W_KEY, String(w))
+              window.removeEventListener('pointermove', move)
+              window.removeEventListener('pointerup', up)
+            }
+            window.addEventListener('pointermove', move)
+            window.addEventListener('pointerup', up)
+          }}
+          onDoubleClick={() => {
+            setSideW(510)
+            localStorage.setItem(SIDE_W_KEY, '510')
+          }}
+        >
+          <span className="grip" />
+        </div>
+      )}
       {side && (
         <PodSidePanel
           key={side}
