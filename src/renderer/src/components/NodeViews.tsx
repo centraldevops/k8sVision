@@ -176,7 +176,7 @@ function NodeMemoryInspect({ node }: { node: string }) {
   )
 }
 
-function NodeMemoryView({ report }: { report: NodeMemoryReport }) {
+export function NodeMemoryView({ report }: { report: NodeMemoryReport }) {
   const m = report.meminfo
   const total = m.MemTotal ?? 0
   const free = m.MemFree ?? 0

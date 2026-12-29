@@ -19,6 +19,7 @@ import { Applications } from './components/Applications'
 import { Overview } from './components/Overview'
 import { PortForwards } from './components/PortForwards'
 import { ResourceTable } from './components/ResourceTable'
+import { NodeTopology } from './components/NodeTopology'
 import { Sidebar, type View } from './components/Sidebar'
 import { errorText, kube } from './util'
 
@@ -326,6 +327,14 @@ function Main() {
                     selectedUid={selected?.metadata.uid}
                     onSelect={setSelected}
                     onCreate={view.kind.kind === 'Event' ? undefined : () => setCreateFor({ kind: view.kind.kind })}
+                    footer={
+                      view.kind.kind === 'Node' ? (
+                        <NodeTopology
+                          onOpenNode={setSelected}
+                          onOpenPod={(p) => void openObject({ kind: 'Pod', apiVersion: 'v1', name: p.metadata.name, namespace: p.metadata.namespace })}
+                        />
+                      ) : undefined
+                    }
                   />
                 )}
               </div>

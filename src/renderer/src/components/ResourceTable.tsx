@@ -4,6 +4,7 @@ import type { KubeObject, ResourceKind } from '@shared/resources'
 import { errorText, formatBytes, formatCores, kube } from '../util'
 import { useDialog } from './Dialog'
 import { Icon } from './icons'
+import { NODE_INSPECT_EVENT } from './NodeTopology'
 
 interface Props {
   kind: ResourceKind
@@ -57,6 +58,14 @@ export function ResourceTable({ kind, namespace, nsFilter, selectedUid, refreshK
   const [filter, setFilter] = useState('')
   const [sort, setSort] = useState<{ col: string | null; dir: 1 | -1 }>({ col: null, dir: 1 })
   const dialog = useDialog()
+  // Nó aberto na gaveta da topologia (tela Nós): a linha dele fica destacada.
+  const [inspected, setInspected] = useState<string>()
+  useEffect(() => {
+    if (kind.kind !== 'Node') return
+    const on = (e: Event) => setInspected((e as CustomEvent<string | undefined>).detail)
+    window.addEventListener(NODE_INSPECT_EVENT, on)
+    return () => window.removeEventListener(NODE_INSPECT_EVENT, on)
+  }, [kind.kind])
 
   useEffect(() => {
     let alive = true
@@ -267,7 +276,7 @@ export function ResourceTable({ kind, namespace, nsFilter, selectedUid, refreshK
               {rows.map((o) => (
                 <tr
                   key={rowKey(o)}
-                  className={`${o.metadata.uid === selectedUid ? 'selected' : ''} ${checked.has(rowKey(o)) ? 'checked' : ''}`}
+                  className={`${o.metadata.uid === selectedUid ? 'selected' : ''} ${checked.has(rowKey(o)) ? 'checked' : ''} ${kind.kind === 'Node' && inspected === o.metadata.name ? 'inspected' : ''}`}
                   onClick={() => onSelect(o)}
                 >
                   <td className="check-col" onClick={(e) => e.stopPropagation()}>

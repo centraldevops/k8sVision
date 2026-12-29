@@ -9,6 +9,7 @@ import { useDialog } from './Dialog'
 import { LogsView } from './LogsView'
 import { ShellView } from './ShellView'
 import { NodePods, NodeShellView, NodeTopPods } from './NodeViews'
+import { NodePanel } from './NodePanel'
 import { YamlEditor } from './YamlEditor'
 import { PodHeader, PodMetrics, PodOverview, type PodAction } from './PodView'
 
@@ -128,6 +129,8 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod, onOp
     metricas: 'Métricas',
     eventos: 'Eventos'
   }
+
+  if (isNode) return <NodePanel node={object} onClose={onClose} onChanged={onChanged} onOpenPod={onOpenPod} />
 
   return (
     <section className={`details ${isPod ? 'is-pod' : ''}`}>

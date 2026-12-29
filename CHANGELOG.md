@@ -2,6 +2,13 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.5.0 — 29/12/2026
+
+- Nós: nova Topologia dos nós abaixo da tabela. O cluster fica no alto, os control-planes logo abaixo e os workers embaixo, ligados por cabos com fluxo animado cuja cor e velocidade seguem a carga. Cada nó é um rack com CPU, memória, LEDs, alerta e uma célula por pod (clicar abre o pod). Em AKS, EKS, GKE e outros gerenciados, o plano de controle aparece como gerenciado e os workers se agrupam por node pool ou zona. Com muitos nós a vista fica compacta.
+- Inspeção do nó ao clicar no rack: estado, IP, kubelet, sistema, versão do kernel, condições, pods do nó com filtro Todos | Erros, eventos recentes e Ações rápidas (SRE): Cordon, Drain (sempre com confirmação), Ver Eventos e kubectl describe. O nó inspecionado fica destacado na tabela e racks com pods em erro ganham um selo.
+- Painel do nó reorganizado: cabeçalho em uma linha (copiar nome, Ready, papel, Cordon/Uncordon, Drain, shell do nó, excluir) e abas Resumo, Pods, Métricas, Eventos e Editar. O Resumo mostra a memória do nó dividida em pods, fora dos pods e livre, os pods que mais consomem (CPU ou memória) e os metadados recolhidos. O detalhamento fora dos pods continua sendo lido por um pod temporário, com confirmação.
+- Correção: com o painel do nó aberto, a topologia não quebra mais a linha dos control-planes nem rola para o lado junto com a tabela.
+
 ## 0.4.9 — 28/12/2026
 
 - Constelações mais vivas: bolhas com brilho, halo e respiração, que surgem agrupadas e se acomodam com movimento suave; cada namespace ganha uma nebulosa de cor própria (laranja ou vermelha quando há pods em alerta). Bolhas mais juntas, em cacho, e selo vermelho com o número de reinícios. Quem usa "reduzir movimento" no sistema vê tudo parado.

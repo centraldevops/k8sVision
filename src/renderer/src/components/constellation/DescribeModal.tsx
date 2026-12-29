@@ -140,6 +140,91 @@ export function describePod(p: KubeObject, events: KubeObject[]): string {
   return L.join('\n')
 }
 
+const cpuOf = (q?: string): number => {
+  const m = q ? /^([0-9.]+)([numk]?)$/.exec(String(q)) : null
+  if (!m) return 0
+  const n = parseFloat(m[1])
+  return ({ '': n, n: n / 1e9, u: n / 1e6, m: n / 1e3, k: n * 1e3 } as Record<string, number>)[m[2]] ?? n
+}
+const memOf = (q?: string): number => {
+  const m = q ? /^([0-9.e+]+)([A-Za-z]*)$/.exec(String(q)) : null
+  if (!m) return 0
+  const u: Record<string, number> = { '': 1, k: 1e3, M: 1e6, G: 1e9, T: 1e12, Ki: 1024, Mi: 1024 ** 2, Gi: 1024 ** 3, Ti: 1024 ** 4, m: 1e-3 }
+  return parseFloat(m[1]) * (u[m[2]] ?? 1)
+}
+const fmtCpu = (n: number) => (n === 0 ? '0' : Number.isInteger(n) ? String(n) : `${Math.round(n * 1000)}m`)
+const fmtMem = (n: number) => (n === 0 ? '0' : n >= 1024 ** 3 && n % 1024 ** 3 === 0 ? `${n / 1024 ** 3}Gi` : n >= 1024 ** 2 ? `${Math.round(n / 1024 ** 2)}Mi` : `${Math.round(n / 1024)}Ki`)
+
+/** Describe do nó no formato do "kubectl describe node", incluindo pods e recursos alocados. */
+export function describeNode(n: KubeObject, events: KubeObject[], pods: KubeObject[]): string {
+  const L: string[] = []
+  const m = n.metadata
+  const st = n.status ?? {}
+  const sp = n.spec ?? {}
+  const roles = Object.keys(m.labels ?? {}).filter((k) => k.startsWith('node-role.kubernetes.io/')).map((k) => k.slice(24) || 'node')
+  L.push(`${pad('Name', 20)}${m.name}`)
+  L.push(`${pad('Roles', 20)}${roles.join(',') || '<none>'}`)
+  L.push(`${pad('Labels', 20)}${kv(m.labels, 20)}`)
+  L.push(`${pad('Annotations', 20)}${kv(Object.fromEntries(Object.entries(m.annotations ?? {}).filter(([k]) => k !== 'kubectl.kubernetes.io/last-applied-configuration')), 20)}`)
+  L.push(`${pad('CreationTimestamp', 20)}${m.creationTimestamp ?? ''}`)
+  const taints = (sp.taints ?? []).map((t: any) => `${t.key}${t.value ? `=${t.value}` : ''}:${t.effect}`)
+  L.push(`${pad('Taints', 20)}${taints.length ? taints.join('\n' + ' '.repeat(20)) : '<none>'}`)
+  L.push(`${pad('Unschedulable', 20)}${sp.unschedulable ? 'true' : 'false'}`)
+  L.push('Conditions:')
+  L.push('  Type                 Status  LastHeartbeatTime     Reason                       Message')
+  L.push('  ----                 ------  -----------------     ------                       -------')
+  for (const c of st.conditions ?? [])
+    L.push(`  ${String(c.type).padEnd(21)}${String(c.status).padEnd(8)}${String(c.lastHeartbeatTime ?? '').padEnd(22)}${String(c.reason ?? '').padEnd(29)}${c.message ?? ''}`)
+  L.push('Addresses:')
+  for (const a of st.addresses ?? []) L.push(`  ${a.type}:  ${a.address}`)
+  for (const [title, res] of [['Capacity', st.capacity], ['Allocatable', st.allocatable]] as [string, Record<string, string> | undefined][]) {
+    L.push(`${title}:`)
+    for (const [k, v] of Object.entries(res ?? {})) L.push(`  ${(k + ':').padEnd(20)}${v}`)
+  }
+  const ni = st.nodeInfo ?? {}
+  L.push('System Info:')
+  for (const [k, v] of [
+    ['Machine ID', ni.machineID], ['System UUID', ni.systemUUID], ['Boot ID', ni.bootID], ['Kernel Version', ni.kernelVersion],
+    ['OS Image', ni.osImage], ['Operating System', ni.operatingSystem], ['Architecture', ni.architecture],
+    ['Container Runtime Version', ni.containerRuntimeVersion], ['Kubelet Version', ni.kubeletVersion], ['Kube-Proxy Version', ni.kubeProxyVersion]
+  ])
+    L.push(`  ${(k + ':').padEnd(27)}${v ?? ''}`)
+  if (sp.podCIDR) L.push(`${pad('PodCIDR', 20)}${sp.podCIDR}`)
+  if (sp.providerID) L.push(`${pad('ProviderID', 20)}${sp.providerID}`)
+  const active = pods.filter((p) => !['Succeeded', 'Failed'].includes(p.status?.phase))
+  const alloc = st.allocatable ?? {}
+  const capCpu = cpuOf(alloc.cpu)
+  const capMem = memOf(alloc.memory)
+  const sum = (p: KubeObject, f: 'requests' | 'limits', r: 'cpu' | 'memory') =>
+    (p.spec?.containers ?? []).reduce((n: number, c: any) => n + (r === 'cpu' ? cpuOf(c.resources?.[f]?.cpu) : memOf(c.resources?.[f]?.memory)), 0)
+  const pc = (v: number, cap: number) => (cap > 0 ? `(${Math.round((v / cap) * 100)}%)` : '')
+  L.push(`Non-terminated Pods:          (${active.length} in total)`)
+  L.push('  Namespace                  Name                                         CPU Requests  CPU Limits  Memory Requests  Memory Limits  Age')
+  L.push('  ---------                  ----                                         ------------  ----------  ---------------  -------------  ---')
+  for (const p of active) {
+    const cr = sum(p, 'requests', 'cpu'), cl = sum(p, 'limits', 'cpu'), mr = sum(p, 'requests', 'memory'), ml = sum(p, 'limits', 'memory')
+    L.push(
+      `  ${String(p.metadata.namespace).padEnd(27)}${String(p.metadata.name).padEnd(45)}${`${fmtCpu(cr)} ${pc(cr, capCpu)}`.padEnd(14)}${`${fmtCpu(cl)} ${pc(cl, capCpu)}`.padEnd(12)}${`${fmtMem(mr)} ${pc(mr, capMem)}`.padEnd(17)}${`${fmtMem(ml)} ${pc(ml, capMem)}`.padEnd(15)}${age(p.metadata.creationTimestamp)}`
+    )
+  }
+  const tot = (f: 'requests' | 'limits', r: 'cpu' | 'memory') => active.reduce((n, p) => n + sum(p, f, r), 0)
+  L.push('Allocated resources:')
+  L.push('  (Total limits may be over 100 percent, i.e., overcommitted.)')
+  L.push('  Resource           Requests      Limits')
+  L.push('  --------           --------      ------')
+  L.push(`  cpu                ${`${fmtCpu(tot('requests', 'cpu'))} ${pc(tot('requests', 'cpu'), capCpu)}`.padEnd(14)}${fmtCpu(tot('limits', 'cpu'))} ${pc(tot('limits', 'cpu'), capCpu)}`)
+  L.push(`  memory             ${`${fmtMem(tot('requests', 'memory'))} ${pc(tot('requests', 'memory'), capMem)}`.padEnd(14)}${fmtMem(tot('limits', 'memory'))} ${pc(tot('limits', 'memory'), capMem)}`)
+  L.push('Events:')
+  if (!events.length) L.push('  <none>')
+  else {
+    L.push('  Type     Reason                   Age    From             Message')
+    L.push('  ----     ------                   ---    ----             -------')
+    for (const e of events.slice(0, 30) as any[])
+      L.push(`  ${String(e.type).padEnd(9)}${String(e.reason ?? '').padEnd(25)}${age(e.lastTimestamp ?? e.eventTime ?? e.metadata.creationTimestamp).padEnd(7)}${String(e.source?.component ?? e.reportingComponent ?? '').padEnd(17)}${e.message ?? ''}`)
+  }
+  return L.join('\n')
+}
+
 export function DescribeModal({ ns, name, onClose }: { ns: string; name: string; onClose(): void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -156,7 +241,7 @@ export function DescribeModal({ ns, name, onClose }: { ns: string; name: string;
 }
 
 /** Conteúdo do describe (busca, copiar e texto), usado no modal e na barra lateral do pod. */
-export function DescribeBody({ ns, name, title, onClose }: { ns: string; name: string; title?: string; onClose?(): void }) {
+export function DescribeBody({ ns, name, title, onClose, kind = 'Pod' }: { ns?: string; name: string; title?: string; onClose?(): void; kind?: 'Pod' | 'Node' }) {
   const [text, setText] = useState<string>()
   const [error, setError] = useState<string>()
   const [q, setQ] = useState('')
@@ -166,14 +251,14 @@ export function DescribeBody({ ns, name, title, onClose }: { ns: string; name: s
 
   useEffect(() => {
     let alive = true
-    const ref = { apiVersion: 'v1', kind: 'Pod', name, namespace: ns }
-    Promise.all([kube().get(ref), kube().eventsFor(ref).catch(() => [])])
-      .then(([p, ev]) => alive && setText(describePod(p, ev)))
+    const ref = { apiVersion: 'v1', kind, name, namespace: kind === 'Pod' ? ns : undefined }
+    Promise.all([kube().get(ref), kube().eventsFor(ref).catch(() => []), kind === 'Node' ? kube().podsOnNode(name).catch(() => []) : Promise.resolve([])])
+      .then(([o, ev, pods]) => alive && setText(kind === 'Node' ? describeNode(o, ev, pods) : describePod(o, ev)))
       .catch((err) => alive && setError(errorText(err)))
     return () => {
       alive = false
     }
-  }, [ns, name])
+  }, [ns, name, kind])
   const parts = useMemo(() => {
     if (!text) return []
     if (!q) return [{ t: text, hit: false }]
