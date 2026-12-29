@@ -113,6 +113,8 @@ export interface JvmSample {
   javaVersion?: string
   vm?: string
   gcPolicy?: string
+  /** Opções de heap da linha de comando da JVM (-Xmx, -Xms, MaxRAMPercentage), sem as demais. */
+  heapFlags?: string
 }
 
 export type Series = [number, number][]
@@ -260,6 +262,23 @@ export interface NodeMemoryReport {
   cgroups: { path: string; bytes: number }[]
 }
 
+export interface PodTcpConn {
+  localIp: string
+  localPort: number
+  remoteIp: string
+  remotePort: number
+  state: 'established' | 'syn-sent' | 'time-wait' | 'close-wait'
+}
+
+export interface PodTcpResult {
+  ok: boolean
+  /** Contêiner onde a leitura funcionou. */
+  container?: string
+  error?: string
+  conns: PodTcpConn[]
+  at: string
+}
+
 /** Estado do histórico de eventos para a tela de Preferências. */
 export interface EventLogConfig {
   enabled: boolean
@@ -398,6 +417,8 @@ export interface KubeApi {
   /** Cria um pod temporário e privilegiado no nó para ler a memória do host, e o apaga em seguida. */
   inspectNodeMemory(node: string, image: string): Promise<NodeMemoryReport>
   eventsFor(ref: ResourceRef): Promise<KubeObject[]>
+  /** Conexões TCP abertas no pod (lidas de /proc/net/tcp dentro dele, só leitura). */
+  podTcp(ns: string, pod: string, containers: string[]): Promise<PodTcpResult>
   /** Histórico de eventos (Preferências). */
   eventLogConfig(): Promise<EventLogConfig>
   setEventLogConfig(next: { enabled?: boolean; dir?: string | null; days?: number }): Promise<EventLogConfig>
@@ -419,7 +440,7 @@ export interface KubeApi {
   appMetrics(app: { namespace: string; name: string; kind: string; tech: Tech; pods: string[]; container: string }): Promise<AppMetrics>
   podMetrics(namespace?: string): Promise<PodMetric[]>
   /** CPU, memória, rede e disco de um pod nas últimas horas (Prometheus do cluster). */
-  podHistory(namespace: string, pod: string, hours: number): Promise<PodHistory>
+  podHistory(namespace: string, pod: string, hours: number, container?: string): Promise<PodHistory>
   /** Tráfego (req/s, erros, latência) dos services pelas métricas do Istio no Prometheus. */
   serviceTraffic(services: { namespace: string; name: string }[]): Promise<ServiceTraffic>
   /** Salva como PNG a área da janela indicada (em pixels CSS). Devolve o caminho, ou nada se cancelado. */

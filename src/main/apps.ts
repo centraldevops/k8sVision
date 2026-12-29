@@ -384,14 +384,15 @@ async function podScrape(kc: k8s.KubeConfig, app: { namespace: string; pods: str
 }
 
 /** Histórico de um pod pelo Prometheus do cluster: CPU, memória, rede e disco. */
-export async function podHistory(kc: k8s.KubeConfig, key: string, namespace: string, pod: string, hours: number): Promise<PodHistory> {
+/** Com container, CPU, memória e disco são só desse contêiner (a rede é sempre do pod). */
+export async function podHistory(kc: k8s.KubeConfig, key: string, namespace: string, pod: string, hours: number, container?: string): Promise<PodHistory> {
   const prom = await findPrometheus(kc, key)
   if (!prom) return { source: 'none', detail: 'Nenhum Prometheus encontrado no cluster' }
   const end = Math.floor(Date.now() / 1000)
   const start = end - hours * 3600
   const step = Math.max(60, Math.round((hours * 3600) / 240))
   const sel = `namespace="${esc(namespace)}",pod="${esc(pod)}"`
-  const ctr = `${sel},container!="",container!="POD"`
+  const ctr = container ? `${sel},container="${esc(container)}"` : `${sel},container!="",container!="POD"`
   const win = `${Math.max(3, Math.round((step * 3) / 60))}m`
   const q = async (query: string): Promise<Series | undefined> => {
     const qs = new URLSearchParams({ query, start: String(start), end: String(end), step: String(step) })
@@ -404,12 +405,14 @@ export async function podHistory(kc: k8s.KubeConfig, key: string, namespace: str
     }
   }
   const [cpu, memory, netRx, netTx, fsRead, fsWrite] = await Promise.all([
-    q(`sum(rate(container_cpu_usage_seconds_total{${ctr}}[${win}]))`),
-    q(`sum(container_memory_working_set_bytes{${ctr}})`),
-    q(`sum(rate(container_network_receive_bytes_total{${sel}}[${win}]))`),
-    q(`sum(rate(container_network_transmit_bytes_total{${sel}}[${win}]))`),
-    q(`sum(rate(container_fs_reads_bytes_total{${ctr}}[${win}]))`),
-    q(`sum(rate(container_fs_writes_bytes_total{${ctr}}[${win}]))`)
+    // max by (container): o cAdvisor pode ter mais de uma série por contêiner (duplicada por outro
+    // job de coleta ou do contêiner anterior após reinício); somar todas multiplicava o valor.
+    q(`sum(max by (container) (rate(container_cpu_usage_seconds_total{${ctr}}[${win}])))`),
+    q(`sum(max by (container) (container_memory_working_set_bytes{${ctr}}))`),
+    q(`sum(max by (interface) (rate(container_network_receive_bytes_total{${sel}}[${win}])))`),
+    q(`sum(max by (interface) (rate(container_network_transmit_bytes_total{${sel}}[${win}])))`),
+    q(`sum(max by (container, device) (rate(container_fs_reads_bytes_total{${ctr}}[${win}])))`),
+    q(`sum(max by (container, device) (rate(container_fs_writes_bytes_total{${ctr}}[${win}])))`)
   ])
   return { source: 'prometheus', detail: `Prometheus ${prom.label}`, cpu, memory, netRx, netTx, fsRead, fsWrite }
 }

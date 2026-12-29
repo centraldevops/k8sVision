@@ -2,6 +2,12 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.5.2 — 29/12/2026
+
+- Aba DB: nova coluna Conexão, com a cor do estado de cada banco visto de dentro do pod (conectado, tentando, sem conexão ou n/d). O app lê as conexões TCP já abertas no pod a cada 15 s, sem abrir conexão nova nem usar senha. Texto explicativo trocado por dica ao passar o mouse.
+- Correção: na aba JVM, o heap máximo saía dobrado em JVMs com G1 (o app somava as duas gerações). O aviso agora mostra o -Xmx da JVM e diz "igual" quando o heap máximo é igual ao limit do contêiner.
+- Correção: o gráfico de memória da aba Detalhes somava todos os contêineres do pod (e séries duplicadas do Prometheus) e comparava com o limit de um só. Agora mostra o contêiner principal, o mesmo do card.
+
 ## 0.5.1 — 29/12/2026
 
 - Histórico de eventos: nova seção em Preferências, desligada por padrão. Ligada, o K8sVision guarda a cada minuto os eventos do cluster aberto (todos os namespaces e tipos de objeto, Normal e Warning) por 1 a 90 dias (padrão 7). Os que já saíram do cluster aparecem marcados como "guardado" na aba Eventos dos detalhes, na barra do pod e no Describe. A pasta sugerida é dados\eventos dentro da pasta de instalação, com opção de escolher outra (o histórico vai junto), ver o espaço usado e limpar. O instalador mantém essa pasta ao atualizar.

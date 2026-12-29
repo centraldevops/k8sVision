@@ -12,6 +12,7 @@ import { TerminalManager } from './terminal'
 import { AiTools } from './aitools'
 import { History } from './history'
 import { EventLog } from './eventlog'
+import { podTcp } from './podnet'
 import { appMetrics, listApplications, podHistory, serviceTraffic } from './apps'
 
 // Apps abertos pelo Finder/Dock não herdam o PATH do terminal. Plugins de autenticação
@@ -153,6 +154,7 @@ function registerIpc(): void {
   handle('res:drain', (_e, node: string) => kube.drain(node))
   handle('res:podsOnNode', (_e, node: string) => kube.podsOnNode(node))
   handle('cluster:nodeMetrics', () => kube.nodeMetrics())
+  handle('pod:tcp', (_e, ns: string, pod: string, containers: string[]) => podTcp(kube.kc, ns, pod, containers))
   handle('events:config', () => eventLog.config())
   handle('events:setConfig', (_e, next: { enabled?: boolean; dir?: string | null; days?: number }) => eventLog.setConfig(next))
   handle('events:clear', () => eventLog.clear())
@@ -179,10 +181,10 @@ function registerIpc(): void {
     }
     return appMetrics(kube.kc, kube.currentKey() ?? '', app)
   })
-  handle('pod:history', (_e, namespace: string, pod: string, hours: number) => {
+  handle('pod:history', (_e, namespace: string, pod: string, hours: number, container?: string) => {
     const dns = /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/
-    if (!dns.test(namespace) || !dns.test(pod) || ![1, 6, 24].includes(hours)) throw new Error('Pod inválido')
-    return podHistory(kube.kc, kube.currentKey() ?? '', namespace, pod, hours)
+    if (!dns.test(namespace) || !dns.test(pod) || ![1, 6, 24].includes(hours) || (container && !dns.test(container))) throw new Error('Pod inválido')
+    return podHistory(kube.kc, kube.currentKey() ?? '', namespace, pod, hours, container)
   })
   handle('cluster:podMetrics', (_e, ns?: string) => kube.podMetrics(ns))
   handle('traffic:services', (_e, services: { namespace: string; name: string }[]) => {

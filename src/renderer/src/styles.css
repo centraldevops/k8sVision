@@ -1634,3 +1634,14 @@ tr.inspected td:first-child { box-shadow: inset 3px 0 0 #14b8a6; }
 .evlog-v { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
 .evlog-dir { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .evlog-actions { display: flex; gap: 6px; width: 100%; }
+/* Aba DB: estado da conexão visto de dentro do pod */
+.cs-db .db-st-h { white-space: nowrap; }
+.cs-db .db-refresh { margin-left: 4px; vertical-align: -2px; padding: 1px 3px; }
+.db-st { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 12px; cursor: default; }
+.db-st i { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; flex: none; }
+.db-st.up { color: #4ade80; } .db-st.up i { background: #22c55e; box-shadow: 0 0 0 3px #22c55e33; animation: db-pulse 2s ease-in-out infinite; }
+.db-st.trying { color: #fbbf24; } .db-st.trying i { background: #f59e0b; }
+.db-st.none { color: #f87171; } .db-st.none i { background: #ef4444; }
+.db-st.unknown { color: var(--muted); }
+@keyframes db-pulse { 50% { box-shadow: 0 0 0 5px #22c55e11; } }
+@media (prefers-reduced-motion: reduce) { .db-st.up i { animation: none; } }

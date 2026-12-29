@@ -14,7 +14,7 @@
  *    Usuário e senha nunca aparecem; valores vindos de Secret não são lidos, só a referência.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { AppMetrics, EventLogConfig, SecurityData, Series } from '@shared/api'
+import type { AppMetrics, EventLogConfig, PodTcpResult, SecurityData, Series } from '@shared/api'
 import { age, type KubeObject } from '@shared/resources'
 import { detect } from '@shared/tech'
 import { errorText, formatBytes, formatCores, kube } from '../../util'
@@ -252,13 +252,14 @@ function DetailsTab({ pod, obj, main, metricsError }: { pod?: PodPoint; obj?: Ku
     if (!pod) return
     let alive = true
     kube()
-      .podHistory(pod.ns, pod.name, 1)
+      // Só o contêiner principal, o mesmo do card e do limit desenhado no gráfico.
+      .podHistory(pod.ns, pod.name, 1, main?.name)
       .then((h) => alive && setHist(h.source === 'prometheus' && (h.cpu?.length || h.memory?.length) ? { cpu: h.cpu, memory: h.memory, detail: h.detail } : { detail: h.detail }))
       .catch(() => alive && setHist({ detail: 'sem Prometheus' }))
     return () => {
       alive = false
     }
-  }, [key])
+  }, [key, main?.name])
   useEffect(() => {
     if (!pod || metricsError) return
     const now = Date.now()
@@ -288,7 +289,7 @@ function DetailsTab({ pod, obj, main, metricsError }: { pod?: PodPoint; obj?: Ku
       ) : (
         <>
           <Chart title="CPU (núcleos)" series={[{ name: 'Uso', data: cpuS, color: '#2dd4bf' }]} fmt={formatCores} limit={pod?.cpuLim} request={pod?.cpuReq} />
-          <Chart title="Memória (working set)" series={[{ name: 'Uso', data: memS, color: '#60a5fa' }]} fmt={formatBytes} limit={pod?.memLim} request={pod?.memReq} />
+          <Chart title={`Memória (working set${main?.name && (obj?.spec?.containers?.length ?? 0) > 1 ? ` · ${main.name}` : ''})`} series={[{ name: 'Uso', data: memS, color: '#60a5fa' }]} fmt={formatBytes} limit={pod?.memLim} request={pod?.memReq} />
         </>
       )}
 
@@ -562,6 +563,7 @@ function DbTab({ obj }: { obj?: KubeObject }) {
       alive = false
     }
   }, [obj?.metadata.uid, obj?.metadata.resourceVersion])
+  const live = useDbLive(obj, conns)
   if (!obj) return <Loading />
   if (err) return <div className="error-box">{err}</div>
   if (!conns) return <Loading />
@@ -577,17 +579,26 @@ function DbTab({ obj }: { obj?: KubeObject }) {
       )}
       {!conns.length && own.tech !== 'database' && (
         <div className="muted small">
-          Nenhuma conexão de banco encontrada nas variáveis de ambiente e ConfigMaps deste pod. A aplicação pode ler a configuração de um arquivo dentro da imagem ou de um Secret montado como volume.
+          Nenhum banco encontrado nas variáveis e ConfigMaps do pod.
         </div>
       )}
       {conns.length > 0 && (
-        <table className="compact cs-db">
+        <table
+          className="compact cs-db"
+          title="Lido das variáveis e ConfigMaps do pod, sem usuário, senha nem Secrets. A conexão é vista de dentro do pod (conexões TCP abertas, a cada 15 s), sem abrir conexão nova."
+        >
           <thead>
             <tr>
               <th>Banco</th>
               <th>Host</th>
               <th>Porta</th>
               <th>Base</th>
+              <th className="db-st-h">
+                Conexão
+                <button className="icon-btn db-refresh" title="Verificar agora" onClick={live.refresh} disabled={live.busy}>
+                  <Icon name="restart" size={12} />
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -597,18 +608,151 @@ function DbTab({ obj }: { obj?: KubeObject }) {
                 <td className="mono wrap">{c.secretRef ? <span className="muted">em {c.secretRef}</span> : c.host ?? '—'}</td>
                 <td className="mono">{c.port ?? '—'}</td>
                 <td className="mono wrap">{c.database ?? '—'}</td>
+                <td>
+                  <DbStatusCell st={live.status(c)} />
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
-      {conns.length > 0 && (
-        <div className="muted small">
-          Lido das variáveis de ambiente e ConfigMaps do pod (passe o mouse numa linha para ver a origem). Usuário e senha não são mostrados, e valores guardados em Secret não são lidos.
-        </div>
-      )}
     </>
   )
+}
+
+const DEFAULT_PORT: Record<string, number> = {
+  PostgreSQL: 5432,
+  'MySQL/MariaDB': 3306,
+  Oracle: 1521,
+  'SQL Server': 1433,
+  MongoDB: 27017,
+  Redis: 6379,
+  Cassandra: 9042,
+  Elasticsearch: 9200
+}
+
+type DbStatus =
+  | { kind: 'checking' }
+  | { kind: 'unknown'; why: string }
+  | { kind: 'up'; n: number; ips: string[]; byPort: boolean }
+  | { kind: 'trying'; ips: string[] }
+  | { kind: 'none'; why: string }
+
+const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/
+/** Nome de Service do cluster: "svc", "svc.ns", "svc.ns.svc" ou "svc.ns.svc.cluster.local". */
+const SVC = /^([a-z0-9]([-a-z0-9]*[a-z0-9])?)(\.([a-z0-9]([-a-z0-9]*[a-z0-9])?))?(\.svc(\.cluster\.local)?)?$/
+
+/**
+ * Estado da conexão de cada banco, visto de dentro do pod: lê as conexões TCP abertas no pod
+ * (/proc/net/tcp) a cada 15 s e compara com o host e a porta configurados. Host que é Service do
+ * cluster vira o IP do Service; outros nomes DNS são comparados só pela porta.
+ */
+function useDbLive(obj: KubeObject | undefined, conns: DbConn[] | undefined) {
+  const [res, setRes] = useState<PodTcpResult>()
+  const [busy, setBusy] = useState(false)
+  const [svcIps, setSvcIps] = useState<Record<string, string | null>>({})
+  const ns = obj?.metadata.namespace
+  const name = obj?.metadata.name
+  const containers = useMemo(() => {
+    if (!obj) return []
+    const main = mainOf(obj)?.name
+    const all: string[] = (obj.spec?.containers ?? []).map((c: any) => c.name)
+    return main ? [main, ...all.filter((c) => c !== main)] : all
+  }, [obj?.metadata.uid])
+  const running = obj?.status?.phase === 'Running'
+  const read = async () => {
+    if (!ns || !name || !running) return
+    setBusy(true)
+    try {
+      setRes(await kube().podTcp(ns, name, containers))
+    } catch (e) {
+      setRes({ ok: false, error: errorText(e), conns: [], at: new Date().toISOString() })
+    } finally {
+      setBusy(false)
+    }
+  }
+  useEffect(() => {
+    setRes(undefined)
+    if (!conns?.some((c) => c.host || c.port)) return
+    void read()
+    const t = setInterval(() => void read(), 15_000)
+    return () => clearInterval(t)
+  }, [obj?.metadata.uid, running, conns])
+  // Resolve hosts que são Services do cluster para o IP do Service.
+  useEffect(() => {
+    if (!ns || !conns) return
+    for (const c of conns) {
+      const h = c.host?.toLowerCase()
+      if (!h || IPV4.test(h) || h in svcIps) continue
+      const m = SVC.exec(h)
+      if (!m) {
+        setSvcIps((s) => ({ ...s, [h]: null }))
+        continue
+      }
+      kube()
+        .get({ apiVersion: 'v1', kind: 'Service', name: m[1], namespace: m[4] ?? ns })
+        .then(
+          (svc) => setSvcIps((s) => ({ ...s, [h]: svc.spec?.clusterIP && svc.spec.clusterIP !== 'None' ? svc.spec.clusterIP : null })),
+          () => setSvcIps((s) => ({ ...s, [h]: null }))
+        )
+    }
+  }, [ns, conns])
+
+  const status = (c: DbConn): DbStatus => {
+    if (c.secretRef && !c.host) return { kind: 'unknown', why: 'O endereço está num Secret, que o K8sVision não lê.' }
+    if (!running) return { kind: 'unknown', why: 'O pod não está em execução.' }
+    if (!res) return { kind: 'checking' }
+    if (!res.ok) return { kind: 'unknown', why: `Não foi possível ler as conexões dentro do pod: ${res.error}` }
+    const port = Number(c.port) || DEFAULT_PORT[c.kind]
+    if (!port) return { kind: 'unknown', why: 'Porta não informada.' }
+    const h = c.host?.toLowerCase()
+    const target = h && IPV4.test(h) ? h : h ? svcIps[h] : undefined
+    const byPort = !target
+    const match = res.conns.filter((t) => t.remotePort === port && (byPort || t.remoteIp === target))
+    const ips = [...new Set(match.map((t) => t.remoteIp))]
+    const up = match.filter((t) => t.state === 'established')
+    if (up.length) return { kind: 'up', n: up.length, ips: [...new Set(up.map((t) => t.remoteIp))], byPort }
+    if (match.some((t) => t.state === 'syn-sent')) return { kind: 'trying', ips }
+    return {
+      kind: 'none',
+      why: `Nenhuma conexão aberta agora com ${target ?? (h ? `a porta ${port} (${h} não é um Service do cluster, então a comparação é só pela porta)` : `a porta ${port}`)}${target ? `:${port}` : ''}. Pode ser um pool ocioso ou o banco inacessível.`
+    }
+  }
+  return { status, refresh: () => void read(), busy }
+}
+
+function DbStatusCell({ st }: { st: DbStatus }) {
+  switch (st.kind) {
+    case 'checking':
+      return <span className="db-st muted">verificando…</span>
+    case 'up':
+      return (
+        <span
+          className="db-st up"
+          title={`${st.n} ${st.n === 1 ? 'conexão estabelecida' : 'conexões estabelecidas'} com ${st.ips.join(', ')}${st.byPort ? ' (identificada pela porta)' : ''}`}
+        >
+          <i /> conectado{st.n > 1 ? ` · ${st.n}` : ''}
+        </span>
+      )
+    case 'trying':
+      return (
+        <span className="db-st trying" title={`O pod está tentando conectar em ${st.ips.join(', ')} e ainda não teve resposta.`}>
+          <i /> tentando
+        </span>
+      )
+    case 'none':
+      return (
+        <span className="db-st none" title={st.why}>
+          <i /> sem conexão
+        </span>
+      )
+    case 'unknown':
+      return (
+        <span className="db-st unknown" title={st.why}>
+          <i /> n/d
+        </span>
+      )
+  }
 }
 
 /** Junta as variáveis de todos os contêineres (inclusive de ConfigMaps) e extrai as conexões. */

@@ -34,6 +34,7 @@ const api: KubeApi = {
   nodeMetrics: () => ipcRenderer.invoke('cluster:nodeMetrics'),
   inspectNodeMemory: (node, image) => ipcRenderer.invoke('node:inspectMemory', node, image),
   eventsFor: (ref) => ipcRenderer.invoke('res:events', ref),
+  podTcp: (ns, pod, containers) => ipcRenderer.invoke('pod:tcp', ns, pod, containers),
   eventLogConfig: () => ipcRenderer.invoke('events:config'),
   setEventLogConfig: (next) => ipcRenderer.invoke('events:setConfig', next),
   clearEventLog: () => ipcRenderer.invoke('events:clear'),
@@ -48,7 +49,7 @@ const api: KubeApi = {
   applications: () => ipcRenderer.invoke('apps:list'),
   appMetrics: (app) => ipcRenderer.invoke('apps:metrics', app),
   podMetrics: (ns) => ipcRenderer.invoke('cluster:podMetrics', ns),
-  podHistory: (namespace, pod, hours) => ipcRenderer.invoke('pod:history', namespace, pod, hours),
+  podHistory: (namespace, pod, hours, container) => ipcRenderer.invoke('pod:history', namespace, pod, hours, container),
   serviceTraffic: (services) => ipcRenderer.invoke('traffic:services', services),
   exportPng: (rect, suggestedName) => ipcRenderer.invoke('diagram:exportPng', rect, suggestedName),
 

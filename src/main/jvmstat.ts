@@ -11,7 +11,7 @@ import type { JvmSample } from '@shared/api'
  */
 
 /** Executa um comando no contêiner e devolve a saída padrão (binária). */
-function execCapture(kc: k8s.KubeConfig, ns: string, pod: string, container: string, cmd: string[], timeout = 10_000): Promise<Buffer> {
+export function execCapture(kc: k8s.KubeConfig, ns: string, pod: string, container: string, cmd: string[], timeout = 10_000): Promise<Buffer> {
   const out: Buffer[] = []
   const err: Buffer[] = []
   const sink = (list: Buffer[]) =>
@@ -133,12 +133,19 @@ export async function readJvm(kc: k8s.KubeConfig, ns: string, pod: string, conta
     count: longs.get(`sun.gc.collector.${c}.invocations`) ?? 0,
     time: (longs.get(`sun.gc.collector.${c}.time`) ?? 0) / freq
   })
+  // Heap máximo. No G1 as gerações não têm tamanho fixo: o maxCapacity de cada uma (jovem e
+  // antiga) já é o heap máximo inteiro, então somar dobraria o valor. Nos coletores com gerações
+  // de tamanho fixo (Parallel, Serial), o máximo é a soma das gerações.
+  const gcPolicy = strings.get('sun.gc.policy.name')
+  const g1 = /garbage.?first|g1/i.test(gcPolicy ?? '') || collectors.some((c) => /g1/i.test(strings.get(`sun.gc.collector.${c}.name`) ?? ''))
+  const genMax = gens.map((g) => longs.get(`sun.gc.generation.${g}.maxCapacity`) ?? 0)
+  const heapMax = g1 ? Math.max(0, ...genMax) : genMax.reduce((a, b) => a + b, 0)
   return {
     t: Date.now(),
     pod,
     heapUsed: sumOf(longs, /^sun\.gc\.generation\.\d+\.space\.\d+\.used$/) ?? 0,
     heapCommitted: sumOf(longs, /^sun\.gc\.generation\.\d+\.capacity$/) ?? 0,
-    heapMax: sumOf(longs, /^sun\.gc\.generation\.\d+\.maxCapacity$/) ?? 0,
+    heapMax,
     young: gens.includes('0') ? genUsed('0') : undefined,
     old: gens.includes('1') ? genUsed('1') : undefined,
     metaspace: longs.get('sun.gc.metaspace.used'),
@@ -147,7 +154,9 @@ export async function readJvm(kc: k8s.KubeConfig, ns: string, pod: string, conta
     uptime: (longs.get('sun.os.hrt.ticks') ?? 0) / freq,
     javaVersion: strings.get('java.property.java.version') ?? strings.get('java.vm.specification.version'),
     vm: strings.get('java.property.java.vm.name') ?? strings.get('java.vm.name'),
-    gcPolicy: strings.get('sun.gc.policy.name')
+    gcPolicy,
+    // Só as opções de tamanho do heap: a linha de comando pode ter senhas em -D, que não são lidas.
+    heapFlags: (strings.get('java.rt.vmArgs') ?? '').match(/-Xmx\S+|-Xms\S+|-XX:(?:Max|Initial|Min)RAMPercentage=\S+|-XX:MaxHeapSize=\S+|-XX:[+-]UseContainerSupport/g)?.join(' ')
   }
 }
 

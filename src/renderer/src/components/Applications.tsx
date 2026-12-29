@@ -566,13 +566,17 @@ export function JvmView({ samples, limit }: { samples: JvmSample[]; limit: numbe
         </tbody>
       </table>
       {limit > 0 && last.heapMax > limit * 0.8 && (
-        <div className="hint warn-hint">
-          {last.heapMax > limit
-            ? `O heap máximo (${formatBytes(last.heapMax)}) é maior que o limit do contêiner (${formatBytes(limit)}): se o heap crescer, o pod leva OOMKilled antes de a JVM chegar ao máximo.`
-            : `O heap máximo (${formatBytes(last.heapMax)}) está perto do limit do contêiner (${formatBytes(limit)}). Somando metaspace e threads, o pod pode levar OOMKilled.`}
+        <div
+          className="hint warn-hint"
+          title={last.heapFlags ? `Opções de heap da JVM: ${last.heapFlags}` : 'A linha de comando da JVM não tem -Xmx: o máximo foi calculado pela própria JVM.'}
+        >
+          {Math.abs(last.heapMax - limit) <= limit * 0.01
+            ? `O heap máximo (${formatBytes(last.heapMax)}${xmxOf(last.heapFlags)}) é igual ao limit do contêiner (${formatBytes(limit)}): somando metaspace, threads e memória nativa, o pod leva OOMKilled antes de o heap chegar ao máximo.`
+            : last.heapMax > limit
+            ? `O heap máximo (${formatBytes(last.heapMax)}${xmxOf(last.heapFlags)}) é maior que o limit do contêiner (${formatBytes(limit)}): se o heap crescer, o pod leva OOMKilled antes de a JVM chegar ao máximo.`
+            : `O heap máximo (${formatBytes(last.heapMax)}${xmxOf(last.heapFlags)}) está perto do limit do contêiner (${formatBytes(limit)}). Somando metaspace e threads, o pod pode levar OOMKilled.`}
         </div>
       )}
-      {samples.length < 2 && <div className="muted small">Primeira leitura feita. O app lê a JVM a cada 20 s enquanto este painel está aberto e guarda a última hora.</div>}
       <Chart
         title="Heap da JVM"
         series={[
@@ -597,4 +601,10 @@ export function JvmView({ samples, limit }: { samples: JvmSample[]; limit: numbe
       <Chart title="Metaspace" series={[{ name: 'Metaspace', data: ser((s) => s.metaspace), color: '#c084fc' }]} fmt={formatBytes} />
     </>
   )
+}
+
+/** ", -Xmx12g" quando a JVM foi iniciada com -Xmx. */
+function xmxOf(flags?: string): string {
+  const m = /-Xmx\S+/.exec(flags ?? '')
+  return m ? `, ${m[0]}` : ''
 }
