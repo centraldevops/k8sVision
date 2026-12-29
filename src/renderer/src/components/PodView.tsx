@@ -8,7 +8,7 @@ import { TechLogo } from './TechLogo'
 import { useDialog } from './Dialog'
 import { Icon, type IconName } from './icons'
 
-export type PodAction = 'resumo' | 'yaml' | 'shell' | 'logs' | 'metricas' | 'eventos'
+export type PodAction = 'resumo' | 'yaml' | 'shell' | 'logs' | 'metricas' | 'eventos' | 'jvm'
 
 type Usage = Map<string, { cpu: number; memory: number }>
 
@@ -83,6 +83,7 @@ export function PodHeader({
   const total = pod.spec?.containers?.length ?? 0
   const ready = (pod.status?.containerStatuses ?? []).filter((s: any) => s.ready).length
   const restarts = restartsOf(pod)
+  const isJava = (pod.spec?.containers ?? []).some((c: any) => detect(c, pod.metadata.name).tech === 'java')
   const phase = podReason(pod) ?? pod.status?.phase ?? 'Desconhecido'
   const owner =
     (pod.metadata.ownerReferences as { kind: string; name: string; controller?: boolean }[] | undefined)?.find((o) => o.controller) ??
@@ -180,6 +181,7 @@ export function PodHeader({
         {btn('shell', 'terminal', 'Terminal do pod', multi.shell)}
         {btn('logs', 'logs', 'Ver logs', multi.logs)}
         {btn('metricas', 'chart', 'Métricas')}
+        {isJava && btn('jvm', 'java', 'JVM')}
         <button className="pod-act" onClick={() => remove(true)} title="Excluir o pod para o controlador criar outro">
           <Icon name="restart" size={15} /> Reiniciar pod
         </button>

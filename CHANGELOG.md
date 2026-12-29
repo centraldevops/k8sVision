@@ -2,6 +2,11 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.5.3 — 29/12/2026
+
+- JVM mais fácil de achar: ícone de xícara na barra lateral do pod, com o nome "JVM" (e "DB") sempre visível mesmo com a barra estreita.
+- Painel completo do pod (Workloads › Pods) ganhou o botão JVM, ao lado de Métricas, nos pods Java.
+
 ## 0.5.2 — 29/12/2026
 
 - Aba DB: nova coluna Conexão, com a cor do estado de cada banco visto de dentro do pod (conectado, tentando, sem conexão ou n/d). O app lê as conexões TCP já abertas no pod a cada 15 s, sem abrir conexão nova nem usar senha. Texto explicativo trocado por dica ao passar o mouse.

@@ -12,8 +12,10 @@ import { NodePods, NodeShellView, NodeTopPods } from './NodeViews'
 import { NodePanel } from './NodePanel'
 import { YamlEditor } from './YamlEditor'
 import { PodHeader, PodMetrics, PodOverview, type PodAction } from './PodView'
+import { JvmTab, mainOf } from './constellation/PodSidePanel'
+import { detect } from '@shared/tech'
 
-type Tab = 'resumo' | 'yaml' | 'diagrama' | 'metricas' | 'eventos' | 'logs' | 'shell' | 'pods' | 'node-shell' | 'portforward'
+type Tab = 'resumo' | 'yaml' | 'diagrama' | 'metricas' | 'eventos' | 'logs' | 'shell' | 'pods' | 'node-shell' | 'portforward' | 'jvm'
 
 interface Props {
   kind: ResourceKind
@@ -127,7 +129,8 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod, onOp
     shell: 'Terminal',
     logs: 'Logs',
     metricas: 'Métricas',
-    eventos: 'Eventos'
+    eventos: 'Eventos',
+    jvm: 'JVM'
   }
 
   if (isNode) return <NodePanel node={object} onClose={onClose} onChanged={onChanged} onOpenPod={onOpenPod} />
@@ -294,6 +297,7 @@ export function DetailsPanel({ kind, object, onClose, onChanged, onOpenPod, onOp
         )}
         {tab === 'yaml' && <YamlEditor refObj={ref} onSaved={onChanged} />}
         {tab === 'metricas' && isPod && <PodMetrics pod={obj} />}
+        {tab === 'jvm' && isPod && <JvmTab obj={obj} main={mainOf(obj)} tech={detect(mainOf(obj), obj.metadata.name)} />}
         {tab === 'eventos' && <Events refObj={ref} />}
         {tab === 'diagrama' && isGateway(kind) && <GatewayDiagram gw={obj} apiVersion={kind.apiVersion} onOpen={onOpenObject} />}
         {tab === 'diagrama' && isGatewayRoute(kind) && <RouteDiagram route={obj} kind={kind.kind} apiVersion={kind.apiVersion} onOpen={onOpenObject} />}

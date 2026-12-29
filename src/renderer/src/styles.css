@@ -1619,7 +1619,7 @@ tr.inspected td:first-child { box-shadow: inset 3px 0 0 #14b8a6; }
 .cs-side-tabs { overflow-x: auto; scrollbar-width: none; }
 .cs-side-tabs button { padding: 9px 6px; gap: 4px; }
 @container (max-width: 500px) {
-  .cs-side-tabs button:not(.on) .cs-tab-l { display: none; }
+  .cs-side-tabs button:not(.on) .cs-tab-l:not(.keep) { display: none; }
   .cs-side-tabs button { padding: 9px 8px; }
 }
 /* Evento que já saiu do cluster e foi guardado pelo K8sVision. */

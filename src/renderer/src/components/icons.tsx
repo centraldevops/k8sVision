@@ -35,6 +35,7 @@ export type IconName =
   | 'terminal'
   | 'server-terminal'
   | 'cpu'
+  | 'java'
   | 'trash'
   | 'memory'
   | 'shield'
@@ -89,6 +90,15 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   // Pente de memória com contatos embaixo.
+  // Xícara com vapor: a JVM (Java).
+  java: (
+    <>
+      <path d="M5 10h11v4a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z" />
+      <path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16" />
+      <path d="M8.5 3.5c-1 1 1 2 0 3.5M11.5 3.5c-1 1 1 2 0 3.5" />
+      <path d="M4 21h14" />
+    </>
+  ),
   memory: (
     <>
       <rect x="2.5" y="6" width="19" height="10" rx="1.5" />

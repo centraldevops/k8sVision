@@ -46,7 +46,7 @@ interface Props {
 }
 
 const SIDECAR = /^(istio-proxy|linkerd-proxy|envoy|vault-agent|.*-sidecar)$/
-const mainOf = (p: KubeObject): any => {
+export const mainOf = (p: KubeObject): any => {
   const cs: any[] = p.spec?.containers ?? []
   return cs.find((c) => !SIDECAR.test(c.name)) ?? cs[0]
 }
@@ -136,7 +136,7 @@ export function PodSidePanel({ pod, podKey, mode, oom, metricsError, onClose, on
     { id: 'logs', label: 'Logs', icon: 'logs' },
     { id: 'events', label: 'Eventos', icon: 'events', badge: events ? String(events.length) : undefined },
     { id: 'security', label: 'Segurança', icon: 'shield' },
-    { id: 'jvm', label: 'JVM', icon: 'cpu' },
+    { id: 'jvm', label: 'JVM', icon: 'java' },
     { id: 'db', label: 'DB', icon: 'storage' }
   ]
   // JVM só aparece quando o pod roda Java; as outras abas ficam sempre à vista.
@@ -189,7 +189,7 @@ export function PodSidePanel({ pod, podKey, mode, oom, metricsError, onClose, on
       <nav className="cs-side-tabs" role="tablist">
         {mainTabs.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)} title={t.label}>
-            <Icon name={t.icon} size={13} /> <span className="cs-tab-l">{t.label}</span>
+            <Icon name={t.icon} size={13} /> <span className={`cs-tab-l ${t.label.length <= 3 ? 'keep' : ''}`}>{t.label}</span>
             {t.badge && <span className="cs-tab-n">{t.badge}</span>}
           </button>
         ))}
@@ -452,7 +452,7 @@ function SecurityTab({ obj }: { obj?: KubeObject }) {
 // JVM
 // ---------------------------------------------------------------------------
 
-function JvmTab({ obj, main, tech }: { obj?: KubeObject; main?: any; tech?: { tech: string; evidence: string[] } }) {
+export function JvmTab({ obj, main, tech }: { obj?: KubeObject; main?: any; tech?: { tech: string; evidence: string[] } }) {
   const [m, setM] = useState<AppMetrics>()
   const [err, setErr] = useState<string>()
   const isJava = tech?.tech === 'java'
