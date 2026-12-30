@@ -711,7 +711,6 @@ function SecretData({ secret, refObj, onSaved }: { secret: KubeObject; refObj: R
             <div key={k} className="secret-row">
               <div className="secret-key">
                 <strong>{k}</strong>
-                {changed.includes(k) && <span className="secret-dirty">alterado</span>}
                 {binary ? (
                   <span className="muted small">binário (só base64)</span>
                 ) : (
@@ -724,6 +723,7 @@ function SecretData({ secret, refObj, onSaved }: { secret: KubeObject; refObj: R
                     <Icon name={open ? 'eye' : 'eye-off'} />
                   </button>
                 )}
+                {changed.includes(k) && <span className="secret-dirty">alterado</span>}
               </div>
               <textarea
                 className={`mono small secret-value${open ? '' : ' encoded'}`}

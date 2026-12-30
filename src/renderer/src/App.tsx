@@ -7,6 +7,7 @@ import { AiSettings } from './components/AiSettings'
 import { AiPanel } from './components/AiPanel'
 import { ClusterPrefs } from './components/ClusterPrefs'
 import { EventLogPrefs } from './components/EventLogPrefs'
+import { NodeShellPrefs } from './components/NodeShellPrefs'
 import { Icon } from './components/icons'
 import { DialogProvider, useDialog } from './components/Dialog'
 import { CommandPalette } from './components/CommandPalette'
@@ -312,6 +313,7 @@ function Main() {
                   <div className="prefs-scroll">
                     <ClusterPrefs onChanged={() => void loadContexts()} />
                     <EventLogPrefs />
+                    <NodeShellPrefs />
                     <AiSettings onChanged={() => void loadAi()} />
                   </div>
                 )}

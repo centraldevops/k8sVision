@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import * as k8s from '@kubernetes/client-node'
 import type { NodeMemoryReport } from '@shared/api'
+import { resolveNodeImage } from './nodeimage'
 
 /**
  * Raio-x da memória de um nó: o que está fora dos pods. O metrics-server só traz o total do nó,
@@ -18,7 +19,8 @@ const SCRIPT = [
   "echo '##END'"
 ].join('\n')
 
-export async function inspectNodeMemory(kc: k8s.KubeConfig, node: string, image: string): Promise<NodeMemoryReport> {
+export async function inspectNodeMemory(kc: k8s.KubeConfig, node: string, preferred: string): Promise<NodeMemoryReport> {
+  const image = await resolveNodeImage(kc, node, preferred)
   const core = kc.makeApiClient(k8s.CoreV1Api)
   const namespace = 'kube-system'
   const name = `k8svision-node-mem-${randomBytes(4).toString('hex')}`
@@ -63,7 +65,7 @@ export async function inspectNodeMemory(kc: k8s.KubeConfig, node: string, image:
         const why = (waiting?.message ?? '').replace(/\s+/g, ' ').slice(0, 220)
         throw new Error(
           `O pod de análise não iniciou no nó ${node}: ${reason}${why ? ` (${why})` : ''}. ` +
-            `A imagem ${image} não pôde ser baixada nesse nó. Em Shell do nó, troque a imagem por uma do registro interno do cluster que tenha "nsenter" (alpine ou busybox espelhado).`
+            `A imagem ${image} não pôde ser baixada nesse nó. Em Preferências › Shell do nó, troque a imagem por uma do registro interno do cluster que tenha "nsenter" (alpine ou busybox espelhado).`
         )
       }
       if (phase === 'Failed') throw new Error('O pod de análise terminou com erro (a imagem tem "nsenter"?).')

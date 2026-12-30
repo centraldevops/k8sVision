@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { createServer, type Server, type Socket } from 'node:net'
 import { PassThrough, Writable } from 'node:stream'
 import * as k8s from '@kubernetes/client-node'
+import { resolveNodeImage } from './nodeimage'
 import type { WebContents } from 'electron'
 import type { PortForwardInfo } from '@shared/api'
 import { errorMessage } from './kube'
@@ -180,6 +181,7 @@ export class StreamManager {
     const record = { namespace, name, kc, created: false, cancelled: false }
     this.nodeShellPods.set(id, record)
     try {
+      const image = await resolveNodeImage(kc, opts.node, opts.image)
       await core.createNamespacedPod({
         namespace,
         body: {
@@ -197,7 +199,7 @@ export class StreamManager {
             activeDeadlineSeconds: 4 * 3600,
             tolerations: [{ operator: 'Exists' }],
             containers: [
-              { name: 'shell', image: opts.image, command: ['sleep', '14400'], stdin: true, tty: true, securityContext: { privileged: true } }
+              { name: 'shell', image, command: ['sleep', '14400'], stdin: true, tty: true, securityContext: { privileged: true } }
             ]
           }
         }
@@ -220,7 +222,7 @@ export class StreamManager {
         if (pod.status?.phase === 'Running') break
         const waiting = pod.status?.containerStatuses?.[0]?.state?.waiting
         if (waiting && /ErrImagePull|ImagePullBackOff|InvalidImageName|CreateContainerError/.test(waiting.reason ?? '')) {
-          throw new Error(`O pod não iniciou: ${waiting.reason}${waiting.message ? ` (${waiting.message})` : ''}. Tente outra imagem que tenha "nsenter" e que o cluster consiga baixar.`)
+          throw new Error(`O pod não iniciou: ${waiting.reason}${waiting.message ? ` (${waiting.message})` : ''}. Em Preferências › Shell do nó, informe uma imagem com "nsenter" que o cluster consiga baixar (do registro interno, por exemplo).`)
         }
         if (pod.status?.phase === 'Failed' || pod.status?.phase === 'Succeeded') throw new Error(`O pod terminou (${pod.status?.phase}).`)
         if (Date.now() > deadline) throw new Error('O pod não ficou pronto em 2 minutos.')

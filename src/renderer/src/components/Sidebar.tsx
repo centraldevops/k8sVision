@@ -189,16 +189,28 @@ export function Sidebar(props: Props) {
     const items = kinds.filter((k) => k.group === g)
     if (items.length === 0) return null
     const children: ReactNode[] = []
-    let sub: string | undefined
-    for (const k of items) {
-      if (k.subgroup && k.subgroup !== sub)
-        children.push(
-          <div key={`sub:${k.subgroup}`} className="nav-subtitle">
-            {k.subgroup}
-          </div>
-        )
-      sub = k.subgroup
-      children.push(subItem(k.id, { type: 'resource', kind: k }, k.label))
+    // Subgrupos (ex.: Gateway API em Rede) viram um bloco recolhível, com os itens recuados.
+    const subs = [...new Set(items.filter((k) => k.subgroup).map((k) => k.subgroup!))]
+    for (const k of items) if (!k.subgroup) children.push(subItem(k.id, { type: 'resource', kind: k }, k.label))
+    for (const sg of subs) {
+      const sItems = items.filter((k) => k.subgroup === sg)
+      const id = `sub:${g}:${sg}`
+      const hasActive = view.type === 'resource' && sItems.some((k) => k.id === view.kind.id)
+      const collapsed = toggled[id] ?? !hasActive
+      children.push(
+        <div key={`sub:${sg}`} className="nav-nested nav-subgroup">
+          <button
+            className={`nav-item sub nav-nested-title${hasActive && collapsed ? ' active' : ''}`}
+            aria-expanded={!collapsed}
+            onClick={() => setToggled({ ...toggled, [id]: !collapsed })}
+          >
+            {sg === 'Gateway API' && <Icon name="gateway" />}
+            <span className="ellipsis">{sg}</span>
+            <span className={`chev ${collapsed ? '' : 'open'}`}>›</span>
+          </button>
+          {!collapsed && sItems.map((k) => subItem(k.id, { type: 'resource', kind: k }, k.label, 'deep'))}
+        </div>
+      )
     }
     // Grupos de API dos CRDs ficam dentro de "Recursos personalizados", cada um recolhível.
     if (g === 'Recursos personalizados') {

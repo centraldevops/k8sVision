@@ -2,6 +2,14 @@
 
 Versões seguem o formato MAJOR.MINOR.PATCH: PATCH para correções, MINOR para funções novas, MAJOR para mudanças que quebram compatibilidade.
 
+## 0.5.4 — 29/12/2026
+
+- Shell do nó abre direto ao clicar no ícone de terminal, sem confirmação nem textos. A imagem do pod auxiliar é escolhida sozinha entre as que o nó já tem (alpine, busybox, debian, flannel), o que funciona em cluster sem acesso à internet. Para fixar outra, use Preferências › Shell do nó.
+- Copiar e colar nos terminais (shell do nó, shell do pod, terminal local e assistente de IA): Ctrl+C com texto selecionado ou botão direito copia; Ctrl+V ou botão direito cola.
+- Shell do nó e do pod: barra limpa, com botão "Encerrar" (o pod auxiliar do nó é apagado) e "Nova sessão" depois de encerrar. No pod, a caixa de contêiner só aparece quando há mais de um.
+- Secrets: o ícone de mostrar/ocultar o valor fica logo depois do nome da chave.
+- Menu Rede: Gateway API virou um subgrupo destacado que abre e fecha, com os itens recuados.
+
 ## 0.5.3 — 29/12/2026
 
 - JVM mais fácil de achar: ícone de xícara na barra lateral do pod, com o nome "JVM" (e "DB") sempre visível mesmo com a barra estreita.

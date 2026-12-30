@@ -219,7 +219,7 @@ function registerIpc(): void {
   handle('exec:stop', (_e, id: string) => streams.stopExec(id))
   handle('node:inspectMemory', (_e, node: string, image: string) => {
     if (!/^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/.test(String(node))) throw new Error('Nome de nó inválido')
-    if (!/^[\w.\-/:@]+$/.test(String(image))) throw new Error('Imagem inválida')
+    if (image && !/^[\w.\-/:@]+$/.test(String(image))) throw new Error('Imagem inválida')
     return inspectNodeMemory(kube.kc, node, image)
   })
   handle('exec:nodeShell', (e, opts: Parameters<KubeApi['startNodeShell']>[0]) => streams.startNodeShell(e.sender, opts))

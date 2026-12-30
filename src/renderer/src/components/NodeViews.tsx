@@ -5,6 +5,8 @@ import { age, phaseTone, podPhase, type KubeObject } from '@shared/resources'
 import { errorText, formatBytes, formatCores, kube, parseCpu, parseMemory } from '../util'
 import type { NodeMemoryReport, PodMetric } from '@shared/api'
 import { useDialog } from './Dialog'
+import { nodeShellImage } from './NodeShellPrefs'
+import { attachClipboard } from '../termClipboard'
 
 type TopRow = { pod: KubeObject; cpu: number; memory: number }
 
@@ -141,7 +143,7 @@ function NodeMemoryInspect({ node }: { node: string }) {
   }, [node])
 
   const run = async () => {
-    const image = localStorage.getItem(IMAGE_KEY) || 'docker.io/alpine:3.19'
+    const image = nodeShellImage()
     const ok = await dialog.confirm({
       title: 'Analisar a memória do servidor',
       message:
@@ -331,62 +333,16 @@ export function NodePods({ node, onOpenPod }: { node: string; onOpenPod?(pod: Ku
   )
 }
 
-const IMAGE_KEY = 'k8svision.nodeShellImage'
-
-/**
- * Shell no host do nó. Antes de conectar, explica e pede confirmação: o app cria um pod
- * privilegiado em kube-system, preso ao nó, e o apaga quando a sessão termina.
- */
+/** Shell no host do nó: abre direto. A imagem do pod vem de Preferências › Shell do nó. */
 export function NodeShellView({ node }: { node: string }) {
-  const dialog = useDialog()
-  const [image, setImage] = useState(() => localStorage.getItem(IMAGE_KEY) || 'docker.io/alpine:3.19')
-  const [session, setSession] = useState(0)
-
-  const start = async () => {
-    const ok = await dialog.confirm({
-      title: `Abrir shell no nó ${node}?`,
-      message:
-        `O K8sVision vai criar um pod privilegiado em kube-system, preso a este nó, com acesso ao host (hostPID, hostNetwork e nsenter). ` +
-        `Você terá acesso de root ao nó. O pod é apagado quando a sessão terminar. Imagem: ${image}.`,
-      confirmLabel: 'Criar pod e conectar',
-      danger: true
-    })
-    if (!ok) return
-    localStorage.setItem(IMAGE_KEY, image)
-    setSession((s) => s + 1)
-  }
-
-  if (session === 0) {
-    return (
-      <div className="node-shell-start">
-        <p>
-          Abre um terminal no sistema do nó <strong>{node}</strong>, como root.
-        </p>
-        <p className="muted small">
-          Para isso, o K8sVision cria um pod temporário e privilegiado em <span className="mono">kube-system</span>, preso a este nó. O pod é
-          apagado quando você fecha a sessão (e, por segurança, se encerra sozinho em 4 horas). Você precisa de permissão para criar pods
-          privilegiados.
-        </p>
-        <label className="field">
-          <span>
-            Imagem do pod (precisa ter <span className="mono">nsenter</span>)
-          </span>
-          <input value={image} onChange={(e) => setImage(e.target.value)} placeholder="docker.io/alpine:3.19" />
-        </label>
-        <p className="muted small">Se o cluster não acessa a internet, use uma imagem do registro interno, por exemplo um busybox ou alpine espelhado.</p>
-        <div>
-          <button className="primary" disabled={!image.trim()} onClick={start}>
-            Abrir shell no nó
-          </button>
-        </div>
-      </div>
-    )
-  }
-  return <NodeTerminal key={session} node={node} image={image.trim()} onReconnect={start} />
+  const [session, setSession] = useState(1)
+  return <NodeTerminal key={`${node}-${session}`} node={node} image={nodeShellImage()} onReconnect={() => setSession((s) => s + 1)} />
 }
 
 function NodeTerminal({ node, image, onReconnect }: { node: string; image: string; onReconnect(): void }) {
   const hostRef = useRef<HTMLDivElement>(null)
+  const stopRef = useRef<() => void>(() => undefined)
+  const [open, setOpen] = useState(true)
   // O andamento (criar pod, aguardar) aparece na barra, não no terminal: o terminal abre direto no shell.
   const [status, setStatus] = useState('Preparando o acesso ao nó…')
 
@@ -395,6 +351,7 @@ function NodeTerminal({ node, image, onReconnect }: { node: string; image: strin
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(hostRef.current!)
+    const offClip = attachClipboard(term, hostRef.current!)
     fit.fit()
 
     const sessionId = crypto.randomUUID()
@@ -410,6 +367,7 @@ function NodeTerminal({ node, image, onReconnect }: { node: string; image: strin
       term.writeln(`\r\n\x1b[90m[sessão encerrada${reason ? `: ${reason}` : ''}; o pod auxiliar foi apagado]\x1b[0m`)
       id = undefined
       setStatus('Sessão encerrada')
+      setOpen(false)
     })
     const input = term.onData((d) => id && kube().writeExec(id, d))
     const resize = term.onResize(({ cols, rows }) => id && kube().resizeExec(id, cols, rows))
@@ -427,9 +385,19 @@ function NodeTerminal({ node, image, onReconnect }: { node: string; image: strin
         .catch((err) => {
           id = undefined
           if (alive) setStatus('Falhou')
+          if (alive) setOpen(false)
           if (alive) term.writeln(`\r\n\x1b[31m${errorText(err)}\x1b[0m`)
         })
     }, 150)
+
+    stopRef.current = () => {
+      if (!id) return
+      id = undefined
+      void kube().stopExec(sessionId)
+      term.writeln('\r\n\x1b[90m[sessão encerrada; o pod auxiliar foi apagado]\x1b[0m')
+      setStatus('Sessão encerrada')
+      setOpen(false)
+    }
 
     return () => {
       alive = false
@@ -441,18 +409,21 @@ function NodeTerminal({ node, image, onReconnect }: { node: string; image: strin
       clearTimeout(startTimer)
       // Fecha a sessão e apaga o pod, mesmo se ainda estiver iniciando.
       if (started) void kube().stopExec(sessionId)
+      offClip()
       term.dispose()
     }
   }, [node, image])
 
   return (
     <div className="shell">
-      <div className="toolbar small">
-        <span className="muted">
-          Nó <strong>{node}</strong> · imagem <span className="mono">{image}</span>
-        </span>
+      <div className="toolbar small" title={`Nó ${node} · imagem ${image || 'automática'} · copiar: Ctrl+C com seleção ou botão direito · colar: Ctrl+V ou botão direito`}>
         {status && <span className="muted">{status}</span>}
-        <button onClick={onReconnect}>Nova sessão</button>
+        <span style={{ flex: 1 }} />
+        {open ? (
+          <button onClick={() => stopRef.current()}>✕ Encerrar</button>
+        ) : (
+          <button onClick={onReconnect}>Nova sessão</button>
+        )}
       </div>
       <div ref={hostRef} className="term-host" />
     </div>

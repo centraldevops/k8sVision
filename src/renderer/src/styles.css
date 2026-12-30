@@ -759,7 +759,7 @@ button.icon-btn { display: inline-flex; align-items: center; justify-content: ce
 .secret-row { display: flex; flex-direction: column; gap: 4px; }
 .secret-key { display: flex; align-items: center; gap: 8px; }
 .secret-key strong { font-weight: 600; word-break: break-all; }
-.secret-key .icon-btn { margin-left: auto; display: inline-flex; align-items: center; padding: 3px 6px; }
+.secret-key .icon-btn { display: inline-flex; align-items: center; padding: 3px 6px; }
 .secret-dirty { font-size: 11px; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 0 6px; }
 .secret-value { width: 100%; box-sizing: border-box; resize: vertical; min-height: 30px; padding: 6px 8px; background: var(--bg-3); border: 1px solid var(--line); border-radius: 6px; color: inherit; font-family: var(--mono, ui-monospace, Consolas, monospace); }
 .secret-value:focus { outline: none; border-color: var(--accent); }
@@ -1645,3 +1645,7 @@ tr.inspected td:first-child { box-shadow: inset 3px 0 0 #14b8a6; }
 .db-st.unknown { color: var(--muted); }
 @keyframes db-pulse { 50% { box-shadow: 0 0 0 5px #22c55e11; } }
 @media (prefers-reduced-motion: reduce) { .db-st.up i { animation: none; } }
+/* Subgrupo dentro de um grupo do menu (ex.: Gateway API em Rede) */
+.nav-subgroup .nav-nested-title { display: flex; align-items: center; gap: 7px; padding-left: 30px; color: var(--text, inherit); font-weight: 600; }
+.nav-subgroup .nav-nested-title svg { width: 15px; height: 15px; color: var(--accent); flex: none; }
+.nav-subgroup .nav-item.sub.deep { border-left: 1px solid var(--border, #ffffff14); margin-left: 37px; padding-left: 12px; width: calc(100% - 37px); border-radius: 0 6px 6px 0; }

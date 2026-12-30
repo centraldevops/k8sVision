@@ -3,6 +3,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { errorText, kube } from '../util'
 import { Icon } from './icons'
+import { attachClipboard } from '../termClipboard'
 
 interface Props {
   width: number
@@ -30,6 +31,7 @@ export function AiPanel({ width, onResize, onClose, session, onNewSession }: Pro
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(hostRef.current!)
+    const offClip = attachClipboard(term, hostRef.current!)
     fit.fit()
 
     let id: string | undefined
@@ -82,6 +84,7 @@ export function AiPanel({ width, onResize, onClose, session, onNewSession }: Pro
       offData()
       offExit()
       if (id) void kube().ai.stop(id)
+      offClip()
       term.dispose()
     }
   }, [session])

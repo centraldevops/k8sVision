@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { errorText, kube } from '../util'
+import { attachClipboard } from '../termClipboard'
 
 export interface DockTab {
   key: string
@@ -93,6 +94,7 @@ function LocalTerminal({ visible }: { visible: boolean }) {
     fitRef.current = fit
     term.loadAddon(fit)
     term.open(hostRef.current!)
+    const offClip = attachClipboard(term, hostRef.current!)
     fit.fit()
 
     let id: string | undefined
@@ -204,6 +206,7 @@ function LocalTerminal({ visible }: { visible: boolean }) {
       offData()
       offExit()
       if (id) void kube().terminal.close(id)
+      offClip()
       term.dispose()
     }
   }, [])

@@ -5,6 +5,7 @@ import { errorText, formatBytes, formatCores, kube, parseCpu, parseMemory } from
 import { Chart } from './Applications'
 import { useDialog } from './Dialog'
 import { Icon } from './icons'
+import { nodeShellImage } from './NodeShellPrefs'
 import { NodeMemoryView, NodeShellView } from './NodeViews'
 import { YamlEditor } from './YamlEditor'
 
@@ -17,7 +18,6 @@ import { YamlEditor } from './YamlEditor'
 type Tab = 'resumo' | 'pods' | 'metricas' | 'eventos' | 'yaml' | 'shell'
 type Row = { pod: KubeObject; cpu?: number; memory?: number }
 
-const IMAGE_KEY = 'k8svision.nodeShellImage'
 const isReady = (n: KubeObject) => (n.status?.conditions ?? []).find((c: any) => c.type === 'Ready')?.status === 'True'
 const roles = (n: KubeObject) =>
   Object.keys(n.metadata.labels ?? {})
@@ -325,7 +325,7 @@ function OutsidePods({ node }: { node: string }) {
   const [error, setError] = useState<string>()
   const [full, setFull] = useState(false)
   const run = async () => {
-    const image = localStorage.getItem(IMAGE_KEY) || 'docker.io/alpine:3.19'
+    const image = nodeShellImage()
     const ok = await dialog.confirm({
       title: 'Analisar a memória do servidor',
       message:
